@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/v0.32.4...v0.33.0) (2026-12-10)
+
+
+### Features
+
+* randomly stagger resource monitor loop start time ([#45](https://github.com/OctopusDeploy/kubernetes-monitor/issues/45)) ([fc7a830](https://github.com/OctopusDeploy/kubernetes-monitor/commit/fc7a830c2976c687836d266c931dcdcee6961247))
+
 ## [0.32.4](https://github.com/OctopusDeploy/kubernetes-monitor/compare/v0.32.3...v0.32.4) (2026-11-26)
 
 
