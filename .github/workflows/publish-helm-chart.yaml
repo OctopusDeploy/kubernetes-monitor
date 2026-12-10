@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       - name: Generate docs
         working-directory: charts/kubernetes-monitor
         run: "npm run generate-docs"
@@ -144,14 +144,14 @@ jobs:
           service_account_id: ${{ secrets.OCTOPUS_SERVICE_ACCOUNT }}
 
       - name: Push helm chart to Octopus Deploy 🐙
-        uses: OctopusDeploy/push-package-action@fa130d8f8de488761165899d30eba15ab9f950eb # v4.0.8
+        uses: OctopusDeploy/push-package-action@c68caa8563baf27d05381de9c5cc5950e30e52ae # v4.0.9
         with:
           space: "${{ vars.DEPLOY_K8S_OWNERS_SPACE_NAME }}"
           packages: ${{ needs.version_and_package.outputs.PACKAGE_NAME }}
           overwrite_mode: IgnoreIfExists
 
       - name: Create a release in Octopus Deploy 🐙
-        uses: OctopusDeploy/create-release-action@8c532ccb330c3964ea8729c35e4e232c46d1f77f # v4.2.7
+        uses: OctopusDeploy/create-release-action@a2ba5ed9a6b641a537ab3f3ff83a82f38a6088d5 # v4.2.8
         with:
           space: "${{ vars.DEPLOY_K8S_OWNERS_SPACE_NAME }}"
           project: "Octopus Kubernetes Monitor"
