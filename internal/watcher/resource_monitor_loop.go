@@ -8,6 +8,7 @@ import (
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 
+	"github.com/octopusdeploy/kubernetes-monitor/internal/communication"
 	log "github.com/octopusdeploy/kubernetes-monitor/internal/logger"
 	"github.com/octopusdeploy/kubernetes-monitor/internal/octopusdeploy"
 	pb "github.com/octopusdeploy/kubernetes-monitor/internal/protos"
@@ -17,8 +18,31 @@ const name = "github.com/octopusdeploy/kubernetes-monitor/internal/watcher"
 
 var tracer = otel.Tracer(name)
 
-func (w *Watcher) StartResourceMonitorLoop(ctx context.Context, ticker *time.Ticker, conn *grpc.ClientConn) {
+// Spread out the first loop time so multiple monitors connecting at once don't all run simultaneously
+// The first delay is between 3 min and 8 min by default (for a 5 min period)
+func firstResourceMonitorDelay(period time.Duration, random func() float64) time.Duration {
+	fraction := 0.6 + 1.0*random()
+	return time.Duration(float64(period) * fraction).Round(10 * time.Second)
+}
+
+func (w *Watcher) StartResourceMonitorLoop(
+	ctx context.Context, firstDelay time.Duration, period time.Duration, conn *grpc.ClientConn,
+) {
 	logger := w.Logger.With(slog.String("component", "ResourceMonitor"))
+	logger.Info(
+		"Resource monitor loop started",
+		slog.Duration("interval", period),
+		slog.Duration("firstRunIn", firstDelay),
+	)
+
+	if !communication.WaitFor(ctx, firstDelay) {
+		logger.InfoContext(ctx, "Shutting down resource monitor service before first run")
+		return
+	}
+	w.UpdateMonitoredResources(context.WithValue(ctx, ContextKey("component"), "tickerTick"), logger, conn)
+
+	ticker := time.NewTicker(period)
+	defer ticker.Stop()
 
 	for {
 		select {

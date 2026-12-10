@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math/rand/v2"
 	"sync"
 	"time"
 
@@ -207,11 +208,9 @@ func (w *Watcher) superviseSubscribers(
 }
 
 func (w *Watcher) startSubscribers(ctx context.Context) error {
-	w.Logger.With(slog.Duration("interval", w.ResourceMonitorPeriod)).Info("Resource monitor loop started")
+	firstDelay := firstResourceMonitorDelay(w.ResourceMonitorPeriod, rand.Float64)
 	w.runSubscriber(func() {
-		ticker := time.NewTicker(w.ResourceMonitorPeriod)
-		defer ticker.Stop()
-		w.StartResourceMonitorLoop(ctx, ticker, w.Connection.Get())
+		w.StartResourceMonitorLoop(ctx, firstDelay, w.ResourceMonitorPeriod, w.Connection.Get())
 	})
 
 	var err error
