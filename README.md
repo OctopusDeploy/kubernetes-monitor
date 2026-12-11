@@ -6,6 +6,12 @@ See our documentation on [octopus.com](https://octopus.com/docs/kubernetes/targe
 
 There is more detailed Helm chart documentation in this repo [charts/kubernetes-monitor/README.md](charts/kubernetes-monitor/README.md).
 
+## Resource health checks
+
+The monitor can use Lua health checks that you define for your own resource types, such as custom resources. They are an optional add-on, installed with `kubectl apply` rather than the Helm chart.
+
+See [resource health checks](docs/resource-health-checks.md).
+
 ## CI/CD
 
 ### Building
