@@ -5,6 +5,7 @@ import (
 
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -62,9 +63,12 @@ func (d *DesiredResource) ResourceKey() kube.ResourceKey {
 	return kube.ResourceKey{Group: gvk.Group, Kind: gvk.Kind, Namespace: d.Details.Namespace, Name: d.Details.Name}
 }
 
-func (d *DesiredResource) ResolveNamespace(namespacedMap map[v1.TypeMeta]bool) bool {
+// ResolveNamespace matches on group and kind alone. Whether a type is namespaced doesn't depend on its
+// version, and the map only holds the version the cluster prefers, which isn't necessarily the one the
+// manifest was written against.
+func (d *DesiredResource) ResolveNamespace(namespacedMap map[schema.GroupKind]bool) bool {
 	if !d.IsNamespaceResolved {
-		isNamespaced, found := namespacedMap[d.Details.ManifestType]
+		isNamespaced, found := namespacedMap[d.Details.ManifestType.GroupVersionKind().GroupKind()]
 		if !found {
 			return false
 		}

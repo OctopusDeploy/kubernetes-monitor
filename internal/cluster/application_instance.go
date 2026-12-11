@@ -10,9 +10,8 @@ import (
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"go.opentelemetry.io/otel/attribute"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-
-	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/octopusdeploy/kubernetes-monitor/internal/crypto"
 )
@@ -309,11 +308,11 @@ func (a *ApplicationInstance) MonitoredResourceChanges(clusterId ClusterId) *App
 
 // ResolveNamespaces loops over DesiredResources to find any do not have a resolved namespace
 // and tries to resolve them
-func (a *ApplicationInstance) ResolveNamespaces(namespacedMap map[v1.TypeMeta]bool) bool {
+func (a *ApplicationInstance) ResolveNamespaces(namespacedMap map[schema.GroupKind]bool) bool {
 	return a.resolveNamespaces(namespacedMap)
 }
 
-func (a *ApplicationInstance) resolveNamespaces(namespacedMap map[v1.TypeMeta]bool) bool {
+func (a *ApplicationInstance) resolveNamespaces(namespacedMap map[schema.GroupKind]bool) bool {
 	allResourcesFound := true
 
 	// Resolving a namespace can change a resource's key, so rebuild the map rather than editing it in place.
