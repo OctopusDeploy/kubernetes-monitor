@@ -263,9 +263,9 @@ func getRootParentResource(ownerId types.UID, childResources map[kube.ResourceKe
 // successful cache sync, and callers of getMonitoredResources bail out when the sync fails,
 // so a GroupKind being absent is authoritative — the type genuinely no longer exists (e.g.
 // its CRD was deleted) rather than reflecting a transient discovery failure.
-func gvkIsKnownToCluster(apiResourceGKs map[schema.GroupKind]struct{}, desiredResource *DesiredResource) bool {
+func gvkIsKnownToCluster(apiResourceVersions map[schema.GroupKind]string, desiredResource *DesiredResource) bool {
 	gk := desiredResource.Details.ManifestType.GroupVersionKind().GroupKind()
-	_, known := apiResourceGKs[gk]
+	_, known := apiResourceVersions[gk]
 	return known
 }
 
