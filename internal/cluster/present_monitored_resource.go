@@ -40,11 +40,12 @@ func NewPresentMonitoredResource(
 	newRes *cache.Resource,
 	manifest *unstructured.Unstructured,
 	desiredResource *DesiredResource,
+	checks *health.LuaChecks,
 	salt crypto.HashSalt,
 ) (*PresentMonitoredResource, error) {
 	gvk := newRes.Ref.GroupVersionKind()
 
-	healthStatus := health.GetHealthStatus(manifest)
+	healthStatus := health.GetHealthStatus(manifest, checks)
 	sanitizedManifest := sanitizeManifest(newRes, manifest, salt)
 	return &PresentMonitoredResource{
 		ClusterId:         clusterId,

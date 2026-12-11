@@ -13,7 +13,9 @@ import (
 	k8sSchema "k8s.io/apimachinery/pkg/runtime/schema"
 )
 
-func GetHealthStatus(manifest *unstructured.Unstructured) *health.HealthStatus {
+// GetHealthStatus returns the health of manifest. A user-defined check in checks takes precedence over the
+// compiled-in checks and the gitops-engine defaults. checks may be nil.
+func GetHealthStatus(manifest *unstructured.Unstructured, checks *LuaChecks) *health.HealthStatus {
 	if manifest == nil {
 		return &health.HealthStatus{
 			Status:  health.HealthStatusUnknown,
@@ -21,7 +23,7 @@ func GetHealthStatus(manifest *unstructured.Unstructured) *health.HealthStatus {
 		}
 	}
 
-	resourceHealth, err := health.GetResourceHealth(manifest, &CustomHealthChecks{})
+	resourceHealth, err := health.GetResourceHealth(manifest, CustomHealthChecks{LuaChecks: checks})
 	if err != nil {
 		return &health.HealthStatus{
 			Status:  health.HealthStatusUnknown,
@@ -31,12 +33,24 @@ func GetHealthStatus(manifest *unstructured.Unstructured) *health.HealthStatus {
 	return resourceHealth
 }
 
-type CustomHealthChecks struct{}
+type CustomHealthChecks struct {
+	// LuaChecks are the user-defined checks, consulted before the compiled-in ones. May be nil.
+	LuaChecks *LuaChecks
+}
 
 // GetResourceHealth is a HealthOverride used by the gitops-engine to provide custom health checks for resources
 // health.GetResourceHealth() will call this method first. If it returns (nil, nil) the default health check will be used instead.
-func (*CustomHealthChecks) GetResourceHealth(obj *unstructured.Unstructured) (*health.HealthStatus, error) {
+func (c CustomHealthChecks) GetResourceHealth(obj *unstructured.Unstructured) (*health.HealthStatus, error) {
 	gvk := obj.GroupVersionKind()
+
+	if script, found := c.LuaChecks.Script(gvk); found {
+		resourceHealth, err := argoLua.VM{}.ExecuteHealthLua(obj, script)
+		// As in Argo CD, a script that returns nothing defers to the checks below
+		if err != nil || resourceHealth != nil {
+			return resourceHealth, err
+		}
+	}
+
 	switch gvk {
 
 	case k8sSchema.GroupVersionKind{Group: "argoproj.io", Version: "v1alpha1", Kind: "Rollout"}:
