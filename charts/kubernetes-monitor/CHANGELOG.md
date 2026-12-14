@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.49.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/kubernetes-monitor-chart-v0.48.0...kubernetes-monitor-chart-v0.49.0) (2026-12-14)
+
+
+### Features
+
+* **main:** release 0.33.0 ([#46](https://github.com/OctopusDeploy/kubernetes-monitor/issues/46)) ([941ed2a](https://github.com/OctopusDeploy/kubernetes-monitor/commit/941ed2aa607ef00e81af86fd51fdb910c6807e68))
+
 ## [0.48.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/kubernetes-monitor-chart-v0.47.0...kubernetes-monitor-chart-v0.48.0) (2026-11-26)
 
 
