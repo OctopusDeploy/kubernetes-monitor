@@ -226,6 +226,7 @@ func (s *clusterState) changesForUpdatedResource(
 	span.SetAttributes(attribute.String("oldRes", oldKey.String()))
 	span.SetAttributes(attribute.String("newRes", newKey.String()))
 
+	healthChecks := s.shared.healthChecks.current()
 	var updateApplicationInstanceRequests []*ApplicationInstanceChanges
 	var errs error
 	for applicationInstanceId, applicationInstance := range s.applicationInstances {
@@ -236,6 +237,7 @@ func (s *clusterState) changesForUpdatedResource(
 			instanceCtx,
 			s.clusterId,
 			s.shared,
+			healthChecks,
 			newRes,
 			oldRes,
 		)

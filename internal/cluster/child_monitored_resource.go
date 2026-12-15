@@ -41,11 +41,12 @@ func NewChildMonitoredResource(
 	manifest *unstructured.Unstructured,
 	ownerId types.UID,
 	rootOwnerId types.UID,
+	checks *health.LuaChecks,
 	salt crypto.HashSalt,
 ) (*ChildMonitoredResource, error) {
 	gvk := newRes.Ref.GroupVersionKind()
 
-	healthStatus := health.GetHealthStatus(manifest)
+	healthStatus := health.GetHealthStatus(manifest, checks)
 	sanitizedManifest := sanitizeManifest(newRes, manifest, salt)
 	return &ChildMonitoredResource{
 		ClusterId:        clusterId,

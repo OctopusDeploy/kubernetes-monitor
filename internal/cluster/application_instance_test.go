@@ -33,6 +33,7 @@ func TestGetChangesForUpdatedResource_CreatesNilChangeSetForNoChanges(t *testing
 		cachedResolver{},
 		nil,
 		nil,
+		nil,
 	)
 
 	if diff := cmp.Diff(nil, err); diff != "" {
@@ -60,6 +61,7 @@ func TestGetChangesForUpdatedResource_UpdatesPresentResource(t *testing.T) {
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		newRes,
 		oldRes,
 	)
@@ -103,6 +105,7 @@ func TestGetChangesForUpdatedResource_ConvertsPresentResourceToMissingResource(t
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		nil,
 		oldRes,
 	)
@@ -148,6 +151,7 @@ func TestGetChangesForUpdatedResource_ConvertsMissingResourceToPresentResource(t
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		newRes,
 		nil,
 	)
@@ -191,6 +195,7 @@ func TestGetChangesForUpdatedResource_IgnoresUnknownResources(t *testing.T) {
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		newRes,
 		nil,
 	)
@@ -230,6 +235,7 @@ func TestGetChangesForUpdatedResource_AddsChildOfParentResource(t *testing.T) {
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		newRes,
 		nil,
 	)
@@ -281,6 +287,7 @@ func TestGetChangesForUpdatedResource_AddsChildOfChildResource(t *testing.T) {
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		newRes,
 		nil,
 	)
@@ -331,6 +338,7 @@ func TestGetChangesForUpdatedResource_UpdatesChildResource(t *testing.T) {
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		newRes,
 		oldRes,
 	)
@@ -380,6 +388,7 @@ func TestGetChangesForUpdatedResource_RemovesChildResource(t *testing.T) {
 		context.TODO(),
 		ClusterId("cluster-id"),
 		cachedResolver{},
+		nil,
 		nil,
 		oldRes,
 	)

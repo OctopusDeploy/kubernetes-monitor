@@ -105,6 +105,7 @@ func presentSyncStatus(t *testing.T, isOrphan bool, drifted bool) *SyncStatus {
 		liveResource,
 		liveManifest,
 		&desiredResource,
+		nil,
 		crypto.HashSalt("salt"),
 	)
 	if err != nil {

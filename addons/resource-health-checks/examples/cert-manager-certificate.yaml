@@ -1,0 +1,23 @@
+# Health check for cert-manager Certificates, based on their Ready condition.
+apiVersion: monitor.octopus.com/v1alpha1
+kind: ResourceHealthCheck
+metadata:
+  name: cert-manager-certificate
+spec:
+  group: cert-manager.io
+  kind: Certificate
+  lua: |
+    local health = {status = "Progressing", message = "Waiting for the certificate to be issued"}
+    if obj.status ~= nil and obj.status.conditions ~= nil then
+      for _, condition in ipairs(obj.status.conditions) do
+        if condition.type == "Ready" then
+          if condition.status == "True" then
+            health.status = "Healthy"
+          elseif condition.status == "False" then
+            health.status = "Degraded"
+          end
+          health.message = condition.message
+        end
+      end
+    end
+    return health

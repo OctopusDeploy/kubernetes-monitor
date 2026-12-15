@@ -9,7 +9,7 @@ import (
 func TestGetHealthStatusCallsCustomHealthChecks(t *testing.T) {
 	obj := pathToUnstructured(t, "./testdata/deployment-progressing-no-ready-replicas.yaml")
 
-	healthStatus := GetHealthStatus(obj)
+	healthStatus := GetHealthStatus(obj, nil)
 
 	assertHealth(t, healthStatus, nil, health.HealthStatusDegraded)
 }
@@ -17,7 +17,7 @@ func TestGetHealthStatusCallsCustomHealthChecks(t *testing.T) {
 func TestGetHealthStatusCallsDefaultHealthChecksProgressing(t *testing.T) {
 	obj := pathToUnstructured(t, "./testdata/deployment-progressing.yaml")
 
-	healthStatus := GetHealthStatus(obj)
+	healthStatus := GetHealthStatus(obj, nil)
 
 	assertHealth(t, healthStatus, nil, health.HealthStatusProgressing)
 }
@@ -25,7 +25,7 @@ func TestGetHealthStatusCallsDefaultHealthChecksProgressing(t *testing.T) {
 func TestGetHealthStatusCallsDefaultHealthChecksHealthy(t *testing.T) {
 	obj := pathToUnstructured(t, "./testdata/deployment-healthy.yaml")
 
-	healthStatus := GetHealthStatus(obj)
+	healthStatus := GetHealthStatus(obj, nil)
 
 	assertHealth(t, healthStatus, nil, health.HealthStatusHealthy)
 }

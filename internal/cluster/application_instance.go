@@ -14,6 +14,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/octopusdeploy/kubernetes-monitor/internal/crypto"
+	"github.com/octopusdeploy/kubernetes-monitor/internal/health"
 )
 
 type (
@@ -137,7 +138,7 @@ func (a *ApplicationInstance) GetRootParentResource(ownerId types.UID) types.UID
 // GetChangesForUpdatedResource generates a changeset for a single resource change event and updates
 // the internal state of the ApplicationInstance to match
 func (a *ApplicationInstance) GetChangesForUpdatedResource(
-	ctx context.Context, clusterId ClusterId, resolver ManifestResolver,
+	ctx context.Context, clusterId ClusterId, resolver ManifestResolver, checks *health.LuaChecks,
 	newRes *cache.Resource, oldRes *cache.Resource,
 ) (*ApplicationInstanceChanges, error) {
 	ctx, span := tracer.Start(ctx, "ApplicationInstance.GetChangesForUpdatedResource")
@@ -171,6 +172,7 @@ func (a *ApplicationInstance) GetChangesForUpdatedResource(
 			newRes,
 			newManifest,
 			desiredResource,
+			checks,
 			a.hashSalt,
 		)
 
@@ -186,6 +188,7 @@ func (a *ApplicationInstance) GetChangesForUpdatedResource(
 			newRes,
 			newManifest,
 			desiredResource,
+			checks,
 			a.hashSalt,
 		)
 
@@ -216,6 +219,7 @@ func (a *ApplicationInstance) GetChangesForUpdatedResource(
 			newManifest,
 			ownerId,
 			rootOwnerId,
+			checks,
 			a.hashSalt,
 		)
 		updatedChildMonitoredResources[newRes.Info.(ResourceInfo).ResourceKey], err = childResource, childErr

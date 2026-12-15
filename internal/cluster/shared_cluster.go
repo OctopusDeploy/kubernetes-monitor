@@ -33,7 +33,10 @@ import (
 	"github.com/octopusdeploy/kubernetes-monitor/internal/crypto"
 )
 
-const permissionFilterRefreshInterval = 1 * time.Minute
+const (
+	permissionFilterRefreshInterval     = 1 * time.Minute
+	resourceHealthChecksRefreshInterval = 1 * time.Minute
+)
 
 // sharedCluster exists because Octopus can send many machine IDs for the same cluster, so they all share one
 // cache, client set and discovery state. Nothing here changes after construction, and the cache and clients
@@ -51,7 +54,8 @@ type sharedCluster struct {
 	clientSet             kubernetes.Interface
 	dynamicClient         dynamic.Interface
 
-	interests *resourceInterests
+	interests    *resourceInterests
+	healthChecks *resourceHealthChecks
 }
 
 // ClusterConnection is what connecting to the Kubernetes cluster builds.
@@ -82,6 +86,7 @@ func (c ClusterConnection) sharedCluster(logger *slog.Logger, interests *resourc
 		clientSet:             c.ClientSet,
 		dynamicClient:         c.DynamicClient,
 		interests:             interests,
+		healthChecks:          newResourceHealthChecks(logger, c.DynamicClient),
 	}
 }
 
@@ -129,7 +134,10 @@ func newSharedCluster(
 		TargetNamespaces:       targetNamespaces,
 		ClusterScopedResources: clusterScopedResources,
 	}
-	return connection.sharedCluster(logger, interests), nil
+	shared := connection.sharedCluster(logger, interests)
+	shared.healthChecks.refresh(ctx)
+	go shared.healthChecks.startRefreshLoop(ctx, resourceHealthChecksRefreshInterval)
+	return shared, nil
 }
 
 // sync is shared by every target waiting on the first sync, because the cache serialises concurrent callers.
@@ -441,6 +449,8 @@ func (c *sharedCluster) getMonitoredResources(
 		},
 	)
 
+	healthChecks := c.healthChecks.current()
+
 	// Keep traversal order: getRootParentResource needs parents recorded before their children
 	for _, d := range discovered {
 		manifest, manifestErr := c.ResolveManifest(context.TODO(), d.resource)
@@ -460,6 +470,7 @@ func (c *sharedCluster) getMonitoredResources(
 				d.resource,
 				manifest,
 				desiredResource,
+				healthChecks,
 				hashSalt,
 			)
 			if err != nil {
@@ -474,6 +485,7 @@ func (c *sharedCluster) getMonitoredResources(
 				manifest,
 				d.ownerId,
 				rootOwnerId,
+				healthChecks,
 				hashSalt,
 			)
 			if err != nil {
