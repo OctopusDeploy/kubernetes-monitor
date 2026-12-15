@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
@@ -231,6 +232,22 @@ func (c *sharedCluster) listApiResources(ctx context.Context) (map[schema.GroupK
 	return namespaced, nil
 }
 
+// preferredAPIVersions returns the version the cluster cache lists and watches each type by, which is the one
+// the cluster prefers. The API resources hold every version the cluster serves of a type, in no particular
+// order. A custom resource's preferred version is the highest by Kubernetes' version ordering. Built-in groups
+// follow the same convention, and guessing one wrong only costs converting the resource in memory.
+func preferredAPIVersions(apiResources []kube.APIResourceInfo) map[schema.GroupKind]string {
+	preferred := make(map[schema.GroupKind]string, len(apiResources))
+	for _, apiRes := range apiResources {
+		served := apiRes.GroupVersionResource.Version
+		current, known := preferred[apiRes.GroupKind]
+		if !known || version.CompareKubeAwareVersionStrings(served, current) > 0 {
+			preferred[apiRes.GroupKind] = served
+		}
+	}
+	return preferred
+}
+
 // liveLookupTarget returns what GetManagedLiveObjs should look for in place of a desired manifest. The cluster
 // cache holds each type under the single version the cluster prefers, and GetManagedLiveObjs converts what it
 // finds to the target's version. For a manifest written against any other version of a custom resource that
@@ -261,12 +278,8 @@ func (c *sharedCluster) getMonitoredResources(
 	missingMonitoredResources := map[DesiredResourceId]*MissingMonitoredResource{}
 	unknownMonitoredResources := map[DesiredResourceId]*UnknownMonitoredResource{}
 
-	// GetAPIResources is a full list of GVKs, even if we skip them since we don't have permissions,
-	// each under the version the cluster cache lists and watches it by
-	apiResourceVersions := make(map[schema.GroupKind]string)
-	for _, apiRes := range c.clusterCache.GetAPIResources() {
-		apiResourceVersions[apiRes.GroupKind] = apiRes.GroupVersionResource.Version
-	}
+	// GetAPIResources is a full list of GVKs, even if we skip them since we don't have permissions
+	apiResourceVersions := preferredAPIVersions(c.clusterCache.GetAPIResources())
 
 	for _, desiredResource := range desiredResources {
 		// If the GVK doesn't exist and the discovery returned a full result, then don't mark as unknown.

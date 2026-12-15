@@ -21,6 +21,7 @@ func getDefaultApiResources() map[schema.GroupKind]bool {
 		{Group: "", Kind: "Secret"}:                true,
 		{Group: "", Kind: "ServiceAccount"}:        true,
 		{Group: "", Kind: "Service"}:               true,
+
 		{Group: "admissionregistration.k8s.io", Kind: "MutatingWebhookConfiguration"}:     false,
 		{Group: "admissionregistration.k8s.io", Kind: "ValidatingAdmissionPolicy"}:        false,
 		{Group: "admissionregistration.k8s.io", Kind: "ValidatingAdmissionPolicyBinding"}: false,

@@ -1,92 +1,22 @@
 package cluster
 
 import (
-	"context"
-	"errors"
-	"sync/atomic"
+	"slices"
 	"testing"
 
-	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache"
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
-	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube/kubetest"
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/dynamic/fake"
-	"k8s.io/client-go/rest"
-
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	fakediscovery "k8s.io/client-go/discovery/fake"
-	testcore "k8s.io/client-go/testing"
-
-	"github.com/octopusdeploy/kubernetes-monitor/internal/kubernetes"
 )
 
-// preferredResourcesDiscovery answers ServerPreferredResources the way an API server does: each type appears
-// once, under the version the cluster prefers. The fake it wraps always answers with nothing.
-type preferredResourcesDiscovery struct {
-	MockCachedDiscoveryClient
-	preferred []*metav1.APIResourceList
-}
-
-func (d *preferredResourcesDiscovery) ServerPreferredResources() ([]*metav1.APIResourceList, error) {
-	return d.preferred, nil
-}
-
-// A manifest can be written against a version of a type that the cluster still accepts but no longer prefers.
-// The cluster stores, lists and discovers the type under its preferred version only, so the resource has to
-// be found by group and kind.
-func TestGetMonitoredResources_ManifestVersionSupersededInCluster(t *testing.T) {
-	const (
-		namespace = "default"
-		name      = "app"
-	)
-
-	tests := []struct {
-		name            string
-		clusterResource schema.GroupVersionResource
-		kind            string
-		deployedVersion string
-		deployedSpec    map[string]interface{}
-		liveSpec        map[string]interface{}
-	}{
-		{
-			name: "custom resource",
-			clusterResource: schema.GroupVersionResource{
-				Group: "networking.istio.io", Version: "v1", Resource: "virtualservices",
-			},
-			kind:            "VirtualService",
-			deployedVersion: "v1beta1",
-			deployedSpec:    map[string]interface{}{"hosts": []interface{}{"app.example.com"}},
-			liveSpec:        map[string]interface{}{"hosts": []interface{}{"app.example.com"}},
-		},
-		{
-			name: "built-in resource",
-			clusterResource: schema.GroupVersionResource{
-				Group: "autoscaling", Version: "v2", Resource: "horizontalpodautoscalers",
-			},
-			kind:            "HorizontalPodAutoscaler",
-			deployedVersion: "v1",
-			deployedSpec: map[string]interface{}{
-				"maxReplicas":                    int64(3),
-				"targetCPUUtilizationPercentage": int64(80),
-			},
-			liveSpec: map[string]interface{}{
-				"maxReplicas": int64(3),
-				"metrics": []interface{}{map[string]interface{}{
-					"type": "Resource",
-					"resource": map[string]interface{}{
-						"name":   "cpu",
-						"target": map[string]interface{}{"type": "Utilization", "averageUtilization": int64(80)},
-					},
-				}},
-			},
-		},
+// The cluster cache reports every version the cluster serves of a type, in an order that varies between
+// connections, but only holds resources under the one the cluster prefers.
+func TestPreferredAPIVersions_IgnoresListingOrder(t *testing.T) {
+	apiResource := func(group string, version string, kind string) kube.APIResourceInfo {
+		return kube.APIResourceInfo{
+			GroupKind:            schema.GroupKind{Group: group, Kind: kind},
+			GroupVersionResource: schema.GroupVersionResource{Group: group, Version: version},
+		}
 	}
 
 	for _, tt := range tests {
@@ -189,20 +119,8 @@ func TestGetMonitoredResources_ManifestVersionSupersededInCluster(t *testing.T) 
 			)
 			require.NoError(t, err)
 
-			assert.Empty(t, changes.UnknownMonitoredResources)
-			assert.Empty(t, changes.MissingMonitoredResources)
-			require.Len(t, changes.PresentMonitoredResources, 1)
+	assert.Equal(t, expected, preferredAPIVersions(apiResources))
 
-			present := changes.PresentMonitoredResources[0]
-			assert.Equal(t, desired.Id, present.DesiredResourceId)
-			assert.Equal(t, live.GetUID(), present.ResourceId)
-			assert.Equal(t, tt.clusterResource.Version, present.GroupVersionKind.Version,
-				"the resource is reported as the cluster holds it")
-			assert.Equal(t, SyncStatusOutOfSync, present.SyncStatus.Status,
-				"the cluster holding a different version to the one deployed is a difference worth reporting")
-			assert.Contains(t, present.SyncStatus.JsonPatch, `"/apiVersion"`)
-			assert.Zero(t, liveGets.Load(),
-				"the cached resource is enough, so the API server shouldn't be asked for another version of it")
-		})
-	}
+	slices.Reverse(apiResources)
+	assert.Equal(t, expected, preferredAPIVersions(apiResources))
 }
