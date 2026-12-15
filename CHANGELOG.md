@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.34.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/v0.33.0...v0.34.0) (2026-12-15)
+
+
+### Features
+
+* user-defined Lua health checks for resources ([#51](https://github.com/OctopusDeploy/kubernetes-monitor/issues/51)) ([e868852](https://github.com/OctopusDeploy/kubernetes-monitor/commit/e86885210fca34e2ad7b2bd8d57e8ad9b198e411))
+
+
+### Bug Fixes
+
+* monitor resources deployed with a superseded API version ([#50](https://github.com/OctopusDeploy/kubernetes-monitor/issues/50)) ([558c582](https://github.com/OctopusDeploy/kubernetes-monitor/commit/558c58255a26ad9c9d05a77216438ef6fca55579))
+
 ## [0.33.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/v0.32.4...v0.33.0) (2026-12-14)
 
 
