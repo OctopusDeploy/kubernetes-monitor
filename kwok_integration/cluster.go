@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
+	"k8s.io/client-go/rest"
 	"sigs.k8s.io/e2e-framework/pkg/envconf"
 
 	"github.com/octopusdeploy/kubernetes-monitor/internal/cluster"
@@ -40,9 +41,16 @@ func createTestClusterWithTargetNamespaces(
 func createTestClusterList(
 	t *testing.T, cfg *envconf.Config, updater cluster.MonitoredResourcesUpdater, targetNamespaces []string,
 ) *cluster.ClusterList {
+	return createTestClusterListWithConfig(t, cfg.Client().RESTConfig(), updater, targetNamespaces)
+}
+
+// createTestClusterListWithConfig lets a test change how the monitor connects, such as to observe its requests.
+func createTestClusterListWithConfig(
+	t *testing.T, restConfig *rest.Config, updater cluster.MonitoredResourcesUpdater, targetNamespaces []string,
+) *cluster.ClusterList {
 	return cluster.NewClusterList(
 		t.Context(),
-		cfg.Client().RESTConfig(),
+		restConfig,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
 		updater,
 		targetNamespaces,

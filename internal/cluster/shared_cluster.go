@@ -18,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
@@ -186,7 +187,7 @@ func (c *sharedCluster) lookupGVR(gvk schema.GroupVersionKind) (schema.GroupVers
 // and silently drops that group's types) — the map falls back to the built-in Kubernetes
 // types and healthy is false. Callers must treat a type's absence as "the CRD was deleted"
 // only when healthy is true; otherwise the absence may just be a transient discovery blip.
-func (c *sharedCluster) namespaceMapWithHealth(ctx context.Context) (map[v1.TypeMeta]bool, bool) {
+func (c *sharedCluster) namespaceMapWithHealth(ctx context.Context) (map[schema.GroupKind]bool, bool) {
 	ctx, span := tracer.Start(ctx, "sharedCluster.namespaceMapWithHealth")
 	defer span.End()
 	namespacedMap, err := c.listApiResources(ctx)
@@ -199,7 +200,9 @@ func (c *sharedCluster) namespaceMapWithHealth(ctx context.Context) (map[v1.Type
 	return namespacedMap, true
 }
 
-func (c *sharedCluster) listApiResources(ctx context.Context) (map[v1.TypeMeta]bool, error) {
+// listApiResources keys the result by group and kind because discovery only lists each type under the version
+// the cluster prefers, while a manifest can be written against any version the cluster has ever served.
+func (c *sharedCluster) listApiResources(ctx context.Context) (map[schema.GroupKind]bool, error) {
 	_, span := tracer.Start(ctx, "sharedCluster.listApiResources")
 	defer span.End()
 
@@ -212,7 +215,7 @@ func (c *sharedCluster) listApiResources(ctx context.Context) (map[v1.TypeMeta]b
 		return nil, nil
 	}
 
-	namespaced := map[v1.TypeMeta]bool{}
+	namespaced := map[schema.GroupKind]bool{}
 	span.SetAttributes(attribute.Int("resourceListCount", len(resourceLists)))
 
 	span.AddEvent("processing fetched API resources")
@@ -220,15 +223,48 @@ func (c *sharedCluster) listApiResources(ctx context.Context) (map[v1.TypeMeta]b
 		span.SetAttributes(
 			attribute.Int(fmt.Sprintf("%s-resourceListCount", resourceList.Kind), len(resourceList.APIResources)),
 		)
+		group, _ := parseGroupVersion(resourceList.GroupVersion)
 		for _, resource := range resourceList.APIResources {
-			namespaced[v1.TypeMeta{
-				APIVersion: resourceList.GroupVersion,
-				Kind:       resource.Kind,
-			}] = resource.Namespaced
+			namespaced[schema.GroupKind{Group: group, Kind: resource.Kind}] = resource.Namespaced
 		}
 	}
 
 	return namespaced, nil
+}
+
+// preferredAPIVersions returns the version the cluster cache lists and watches each type by, which is the one
+// the cluster prefers. The API resources hold every version the cluster serves of a type, in no particular
+// order. A custom resource's preferred version is the highest by Kubernetes' version ordering. Built-in groups
+// follow the same convention, and guessing one wrong only costs converting the resource in memory.
+func preferredAPIVersions(apiResources []kube.APIResourceInfo) map[schema.GroupKind]string {
+	preferred := make(map[schema.GroupKind]string, len(apiResources))
+	for _, apiRes := range apiResources {
+		served := apiRes.GroupVersionResource.Version
+		current, known := preferred[apiRes.GroupKind]
+		if !known || version.CompareKubeAwareVersionStrings(served, current) > 0 {
+			preferred[apiRes.GroupKind] = served
+		}
+	}
+	return preferred
+}
+
+// liveLookupTarget returns what GetManagedLiveObjs should look for in place of a desired manifest. The cluster
+// cache holds each type under the single version the cluster prefers, and GetManagedLiveObjs converts what it
+// finds to the target's version. For a manifest written against any other version of a custom resource that
+// means a request to the API server per resource on every rescan, which fails once the cluster stops serving
+// that version. Only the target's type, name and namespace are read, so that's all the stand-in carries.
+func liveLookupTarget(
+	manifest *unstructured.Unstructured, gvk schema.GroupVersionKind, clusterVersion string,
+) *unstructured.Unstructured {
+	if clusterVersion == "" || clusterVersion == gvk.Version {
+		return manifest
+	}
+
+	target := &unstructured.Unstructured{}
+	target.SetGroupVersionKind(gvk.GroupKind().WithVersion(clusterVersion))
+	target.SetNamespace(manifest.GetNamespace())
+	target.SetName(manifest.GetName())
+	return target
 }
 
 func (c *sharedCluster) getMonitoredResources(
@@ -243,15 +279,12 @@ func (c *sharedCluster) getMonitoredResources(
 	unknownMonitoredResources := map[DesiredResourceId]*UnknownMonitoredResource{}
 
 	// GetAPIResources is a full list of GVKs, even if we skip them since we don't have permissions
-	apiResourceGKs := make(map[schema.GroupKind]struct{})
-	for _, apiRes := range c.clusterCache.GetAPIResources() {
-		apiResourceGKs[apiRes.GroupKind] = struct{}{}
-	}
+	apiResourceVersions := preferredAPIVersions(c.clusterCache.GetAPIResources())
 
 	for _, desiredResource := range desiredResources {
 		// If the GVK doesn't exist and the discovery returned a full result, then don't mark as unknown.
 		// Let the usual "Missing" resource detection run below
-		if !gvkIsKnownToCluster(apiResourceGKs, desiredResource) {
+		if !gvkIsKnownToCluster(apiResourceVersions, desiredResource) {
 			if !discoveryHealthy {
 				unknownMonitoredResources[desiredResource.Id] = NewUnknownMonitoredResource(
 					clusterId,
@@ -342,7 +375,7 @@ func (c *sharedCluster) getMonitoredResources(
 		// Never send a vanished-GVK resource to GetManagedLiveObjs — it can no longer be
 		// mapped, which makes GetManagedLiveObjs hard-error and abort the entire
 		// application-instance snapshot. It is handled by the missing-detection loop.
-		if !gvkIsKnownToCluster(apiResourceGKs, i) {
+		if !gvkIsKnownToCluster(apiResourceVersions, i) {
 			continue
 		}
 		if i.Manifest == nil {
@@ -352,8 +385,8 @@ func (c *sharedCluster) getMonitoredResources(
 				slog.String("name", i.Details.Name))
 			continue
 		}
+		gvk := i.Manifest.GroupVersionKind()
 		if c.resourceFilter != nil {
-			gvk := i.Manifest.GroupVersionKind()
 			if c.resourceFilter.IsExcludedResource(gvk.Group, gvk.Kind, c.clusterServer) {
 				c.logger.Debug("Skipping desired resource excluded by ResourcesFilter",
 					slog.String("desiredResourceId", string(i.Id)),
@@ -363,7 +396,7 @@ func (c *sharedCluster) getMonitoredResources(
 				continue
 			}
 		}
-		targetObjects = append(targetObjects, i.Manifest)
+		targetObjects = append(targetObjects, liveLookupTarget(i.Manifest, gvk, apiResourceVersions[gvk.GroupKind()]))
 	}
 
 	resourceIsDesired := func(resource *cache.Resource) bool {
@@ -469,7 +502,7 @@ func (c *sharedCluster) getMonitoredResources(
 			// Check if this resource type was discovered in the API but excluded from cache tracking.
 			// This happens when SetRespectRBAC is enabled and the service account lacks permission —
 			// the GroupKind remains in GetAPIResources() but is removed from IsNamespaced().
-			if _, existsInAPI := apiResourceGKs[gk]; existsInAPI {
+			if _, existsInAPI := apiResourceVersions[gk]; existsInAPI {
 				if _, isNamespacedErr := c.clusterCache.IsNamespaced(gk); isNamespacedErr != nil {
 					c.logger.Warn("Resource type is not accessible, likely due to insufficient permissions",
 						slog.String("group", gk.Group),

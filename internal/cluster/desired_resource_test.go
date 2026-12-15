@@ -5,12 +5,13 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
-func makeNamespacedMap(typeMeta v1.TypeMeta, namespaced bool) map[v1.TypeMeta]bool {
-	return map[v1.TypeMeta]bool{typeMeta: namespaced}
+func makeNamespacedMap(typeMeta v1.TypeMeta, namespaced bool) map[schema.GroupKind]bool {
+	return map[schema.GroupKind]bool{typeMeta.GroupVersionKind().GroupKind(): namespaced}
 }
 
 func podTypeMeta() v1.TypeMeta {
@@ -83,13 +84,36 @@ func TestResolveNamespace_DoesNotSetNamespace_WhenClusterScoped(t *testing.T) {
 
 func TestResolveNamespace_ReturnsFalse_WhenTypeNotInMap(t *testing.T) {
 	dr := makeDesiredResource("counter", "", "app1")
-	emptyMap := map[v1.TypeMeta]bool{}
+	emptyMap := map[schema.GroupKind]bool{}
 
 	resolved := dr.ResolveNamespace(emptyMap)
 
 	assert.False(t, resolved)
 	assert.False(t, dr.IsNamespaceResolved)
 	assert.Equal(t, "", dr.Manifest.GetNamespace())
+}
+
+func TestResolveNamespace_IgnoresVersion(t *testing.T) {
+	dr := makeDesiredResource("routes", "", "app1")
+	dr.Details.ManifestType = v1.TypeMeta{Kind: "VirtualService", APIVersion: "networking.istio.io/v1beta1"}
+	namespacedMap := makeNamespacedMap(v1.TypeMeta{Kind: "VirtualService", APIVersion: "networking.istio.io/v1"}, true)
+
+	resolved := dr.ResolveNamespace(namespacedMap)
+
+	assert.True(t, resolved)
+	assert.True(t, dr.IsNamespaceResolved)
+	assert.Equal(t, "app1", dr.Details.Namespace)
+}
+
+func TestResolveNamespace_ReturnsFalse_WhenOnlyKindMatches(t *testing.T) {
+	dr := makeDesiredResource("something-happened", "", "app1")
+	dr.Details.ManifestType = v1.TypeMeta{Kind: "Event", APIVersion: "events.k8s.io/v1"}
+	namespacedMap := makeNamespacedMap(v1.TypeMeta{Kind: "Event", APIVersion: "v1"}, true)
+
+	resolved := dr.ResolveNamespace(namespacedMap)
+
+	assert.False(t, resolved)
+	assert.False(t, dr.IsNamespaceResolved)
 }
 
 func TestResourceKey_UsesManifestGVK(t *testing.T) {
