@@ -24,15 +24,19 @@ import (
 )
 
 type Watcher struct {
-	ResourceMonitorPeriod  time.Duration
-	DiscoveryPeriod        time.Duration
-	HealthCheckInterval    time.Duration
-	HealthCheckGiveUpAfter time.Duration
-	InstallationId         string
-	ErrorCh                *chan error
-	Logger                 *slog.Logger
-	Connection             connection.Connection
-	Clusters               *cluster.ClusterList
+	ResourceMonitorPeriod time.Duration
+	// SnapshotSendConcurrency is how many application instances each resource monitor loop converts and
+	// sends to Server at once. Sent one at a time, waiting on Server alone took longer than the period on
+	// a large cluster.
+	SnapshotSendConcurrency int
+	DiscoveryPeriod         time.Duration
+	HealthCheckInterval     time.Duration
+	HealthCheckGiveUpAfter  time.Duration
+	InstallationId          string
+	ErrorCh                 *chan error
+	Logger                  *slog.Logger
+	Connection              connection.Connection
+	Clusters                *cluster.ClusterList
 
 	// subscribers tracks the goroutines started for one run, so a health-driven
 	// stop can wait for them before the next run starts them again.
@@ -79,7 +83,7 @@ func NewWatcher(ctx context.Context, c *config.Config, l *slog.Logger) (*Watcher
 		return nil, err
 	}
 
-	defaultMonitoredResourcesUpdater := NewDefaultMonitoredResourcesUpdater(conn, l, 10)
+	defaultMonitoredResourcesUpdater := NewDefaultMonitoredResourcesUpdater(conn, l, c.UpdateSendConcurrency)
 
 	if len(c.TargetNamespaces) > 0 {
 		l.Info("Namespace-scoped monitoring enabled",
@@ -89,8 +93,9 @@ func NewWatcher(ctx context.Context, c *config.Config, l *slog.Logger) (*Watcher
 
 	errCh := make(chan error)
 	watcher := &Watcher{
-		ResourceMonitorPeriod: c.ResourceMonitorPeriod,
-		InstallationId:        c.InstallationId,
+		ResourceMonitorPeriod:   c.ResourceMonitorPeriod,
+		SnapshotSendConcurrency: c.SnapshotSendConcurrency,
+		InstallationId:          c.InstallationId,
 		Clusters: cluster.NewClusterList(
 			ctx,
 			k8sConfig,

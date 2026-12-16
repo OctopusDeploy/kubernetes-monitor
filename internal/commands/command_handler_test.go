@@ -12,7 +12,6 @@ import (
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/mock"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/kubernetes/fake"
@@ -327,8 +326,6 @@ func getCommandHandler(t *testing.T, updater cluster.MonitoredResourcesUpdater) 
 		{GroupKind: schema.GroupKind{Group: "apps", Kind: "Deployment"}},
 	})
 	mockCache.On("IsNamespaced", schema.GroupKind{Group: "apps", Kind: "Deployment"}).Return(true, nil)
-	mockCache.On("GetManagedLiveObjs", mock.AnythingOfType("[]*unstructured.Unstructured"), mock.AnythingOfType("func(*cache.Resource) bool")).
-		Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil)
 	mockCache.On(
 		"IterateHierarchyV2",
 		mock.AnythingOfType("[]kube.ResourceKey"),

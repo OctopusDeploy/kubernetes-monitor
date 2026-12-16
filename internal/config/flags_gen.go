@@ -59,6 +59,8 @@ func (s RunFlagSetter) InitFlags() {
 	s.flagSet.Int("max-grpc-send-message-size-bytes", 52428800, "Largest gRPC message the monitor will send, in bytes. This limit applies to the compressed size. Default: 50MiB")
 	s.flagSet.Int("max-grpc-receive-message-size-bytes", 20971520, "Largest gRPC message the monitor will accept, in bytes. This limit applies to the decompressed size. Default: 20MiB")
 	s.flagSet.Bool("disable-grpc-compression", false, "Send gRPC messages uncompressed. Only use for troubleshooting.")
+	s.flagSet.Int("snapshot-send-concurrency", 8, "How many application instances' snapshots the monitor sends to Octopus Server at once, each monitor period. Raise it if a snapshot of every application instance takes longer than the monitor period. Default: 8")
+	s.flagSet.Int("update-send-concurrency", 10, "How many application instances' resource changes the monitor sends to Octopus Server at once. Raise it if the monitor logs that changes wait a long time in its send queue. Default: 10")
 	s.flagSet.Duration("health-check-interval", 30.0*time.Second, "Send a gRPC health check to Octopus Server at this interval. Set to 0 to disable, which should only be for troubleshooting (error-recovery is limited when health checks are disabled). Default: 30 seconds")
 	s.flagSet.Duration("health-check-give-up-after", 300.0*time.Second, "Exit once Octopus Server has gone unanswered for this long, so the pod is restarted. Default: 5 minutes")
 	s.flagSet.String("server-thumbprint", "", "Thumbprint of the gRPC server certificate")

@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache"
@@ -18,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/fields"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/apimachinery/pkg/version"
 	"k8s.io/client-go/discovery"
 	"k8s.io/client-go/discovery/cached/memory"
 	"k8s.io/client-go/dynamic"
@@ -28,6 +26,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	v1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"github.com/octopusdeploy/kubernetes-monitor/internal/crypto"
@@ -175,6 +174,21 @@ func (c *sharedCluster) ResolveManifest(ctx context.Context, res *cache.Resource
 	return resClient.Get(ctx, res.Ref.Name, v1.GetOptions{})
 }
 
+func (c *sharedCluster) Descendants(root kube.ResourceKey) []*cache.Resource {
+	var descendants []*cache.Resource
+	// The callback runs under the cluster cache's read lock, so it only collects.
+	c.clusterCache.IterateHierarchyV2(
+		[]kube.ResourceKey{root},
+		func(resource *cache.Resource, _ map[kube.ResourceKey]*cache.Resource) bool {
+			if resource.ResourceKey() != root {
+				descendants = append(descendants, resource)
+			}
+			return true
+		},
+	)
+	return descendants
+}
+
 // lookupGVR resolves a GVK to its plural GroupVersionResource via the cached
 // discovery client, and reports whether the resource is namespaced.
 func (c *sharedCluster) lookupGVR(gvk schema.GroupVersionKind) (schema.GroupVersionResource, bool, error) {
@@ -240,39 +254,78 @@ func (c *sharedCluster) listApiResources(ctx context.Context) (map[schema.GroupK
 	return namespaced, nil
 }
 
-// preferredAPIVersions returns the version the cluster cache lists and watches each type by, which is the one
-// the cluster prefers. The API resources hold every version the cluster serves of a type, in no particular
-// order. A custom resource's preferred version is the highest by Kubernetes' version ordering. Built-in groups
-// follow the same convention, and guessing one wrong only costs converting the resource in memory.
-func preferredAPIVersions(apiResources []kube.APIResourceInfo) map[schema.GroupKind]string {
-	preferred := make(map[schema.GroupKind]string, len(apiResources))
+// knownGroupKinds returns the types the cluster serves, under whichever versions.
+func knownGroupKinds(apiResources []kube.APIResourceInfo) map[schema.GroupKind]struct{} {
+	known := make(map[schema.GroupKind]struct{}, len(apiResources))
 	for _, apiRes := range apiResources {
-		served := apiRes.GroupVersionResource.Version
-		current, known := preferred[apiRes.GroupKind]
-		if !known || version.CompareKubeAwareVersionStrings(served, current) > 0 {
-			preferred[apiRes.GroupKind] = served
-		}
+		known[apiRes.GroupKind] = struct{}{}
 	}
-	return preferred
+	return known
 }
 
-// liveLookupTarget returns what GetManagedLiveObjs should look for in place of a desired manifest. The cluster
-// cache holds each type under the single version the cluster prefers, and GetManagedLiveObjs converts what it
-// finds to the target's version. For a manifest written against any other version of a custom resource that
-// means a request to the API server per resource on every rescan, which fails once the cluster stops serving
-// that version. Only the target's type, name and namespace are read, so that's all the stand-in carries.
-func liveLookupTarget(
-	manifest *unstructured.Unstructured, gvk schema.GroupVersionKind, clusterVersion string,
-) *unstructured.Unstructured {
-	if clusterVersion == "" || clusterVersion == gvk.Version {
-		return manifest
+// liveRoots returns the keys of the cached resources the application instance's hierarchy starts from, along
+// with the manifests fetched for the ones the cache holds no manifest for. A desired resource is a root when it
+// is one of lookupKeys, or when the cache holds its manifest and nothing owns it; an owned one is reached
+// through its owner instead.
+//
+// gitops-engine's GetManagedLiveObjs makes the same choice, but by testing every resource in the cache for
+// each application instance, which is what made a sweep of a large cluster take longer than its period.
+func (c *sharedCluster) liveRoots(
+	desiredResources map[kube.ResourceKey]*DesiredResource, lookupKeys map[kube.ResourceKey]struct{},
+) ([]kube.ResourceKey, map[kube.ResourceKey]*unstructured.Unstructured, error) {
+	candidates := make([]kube.ResourceKey, 0, len(desiredResources)+len(lookupKeys))
+	for key := range lookupKeys {
+		candidates = append(candidates, key)
+	}
+	for key := range desiredResources {
+		if _, isLookup := lookupKeys[key]; !isLookup {
+			candidates = append(candidates, key)
+		}
 	}
 
-	target := &unstructured.Unstructured{}
-	target.SetGroupVersionKind(gvk.GroupKind().WithVersion(clusterVersion))
-	target.SetNamespace(manifest.GetNamespace())
-	target.SetName(manifest.GetName())
-	return target
+	var roots []kube.ResourceKey
+	var unconfirmed []*cache.Resource
+	visited := make(map[kube.ResourceKey]struct{}, len(candidates))
+	// Returning false stops the cache walking on to a candidate's children, so this only reads the candidates
+	// it holds. It still offers the namespaced children of a cluster-scoped candidate, which aren't candidates.
+	c.clusterCache.IterateHierarchyV2(
+		candidates,
+		func(resource *cache.Resource, _ map[kube.ResourceKey]*cache.Resource) bool {
+			key := resource.ResourceKey()
+			if _, seen := visited[key]; seen {
+				return false
+			}
+			visited[key] = struct{}{}
+
+			_, isLookup := lookupKeys[key]
+			_, isDesired := desiredResources[key]
+			switch {
+			case isLookup && !resource.HasManifest():
+				unconfirmed = append(unconfirmed, resource)
+			case isLookup, isDesired && resource.HasManifest() && len(resource.OwnerRefs) == 0:
+				roots = append(roots, key)
+			}
+			return false
+		},
+	)
+
+	// The cache only keeps the manifests of resources a target was already interested in when it listed them,
+	// so a newly desired resource has none until it's next listed. Fetching it also confirms it still exists.
+	fetched := make(map[kube.ResourceKey]*unstructured.Unstructured, len(unconfirmed))
+	for _, resource := range unconfirmed {
+		key := resource.ResourceKey()
+		manifest, err := c.ResolveManifest(context.TODO(), resource)
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, nil, fmt.Errorf("getting %s, which the cache holds no manifest for: %w", key, err)
+		}
+		roots = append(roots, key)
+		fetched[key] = manifest
+	}
+
+	return roots, fetched, nil
 }
 
 func (c *sharedCluster) getMonitoredResources(
@@ -287,12 +340,12 @@ func (c *sharedCluster) getMonitoredResources(
 	unknownMonitoredResources := map[DesiredResourceId]*UnknownMonitoredResource{}
 
 	// GetAPIResources is a full list of GVKs, even if we skip them since we don't have permissions
-	apiResourceVersions := preferredAPIVersions(c.clusterCache.GetAPIResources())
+	knownKinds := knownGroupKinds(c.clusterCache.GetAPIResources())
 
 	for _, desiredResource := range desiredResources {
 		// If the GVK doesn't exist and the discovery returned a full result, then don't mark as unknown.
 		// Let the usual "Missing" resource detection run below
-		if !gvkIsKnownToCluster(apiResourceVersions, desiredResource) {
+		if !gvkIsKnownToCluster(knownKinds, desiredResource) {
 			if !discoveryHealthy {
 				unknownMonitoredResources[desiredResource.Id] = NewUnknownMonitoredResource(
 					clusterId,
@@ -314,9 +367,8 @@ func (c *sharedCluster) getMonitoredResources(
 			continue
 		}
 
-		// In namespace-scoped mode, cluster-scoped resources can't be managed by gitops-engine —
-		// GetManagedLiveObjs rejects them with a hard error that blocks all resources.
-		// Mark them as unknown rather than letting one cluster-scoped resource poison the entire batch.
+		// In namespace-scoped mode the cluster cache holds no cluster-scoped resources, so there is no telling
+		// whether one exists. Mark them as unknown rather than missing.
 		if c.namespaceScopedMode && desiredResource.IsClusterScoped {
 			c.logger.Info("Skipping cluster-scoped resource in namespace-scoped mode",
 				slog.String("kind", desiredResource.Details.ManifestType.Kind),
@@ -373,17 +425,16 @@ func (c *sharedCluster) getMonitoredResources(
 		}
 	}
 
-	targetObjectIterator := maps.Values(desiredResources)
-	var targetObjects []*unstructured.Unstructured
-	for i := range targetObjectIterator {
+	// The desired resources to look up in the cluster cache by the key their manifest gives them.
+	lookupKeys := make(map[kube.ResourceKey]struct{}, len(desiredResources))
+	for _, i := range desiredResources {
 		// Skip resources already marked as unknown (unresolved namespace or cluster-scoped in namespace mode)
 		if _, isUnknown := unknownMonitoredResources[i.Id]; isUnknown {
 			continue
 		}
-		// Never send a vanished-GVK resource to GetManagedLiveObjs — it can no longer be
-		// mapped, which makes GetManagedLiveObjs hard-error and abort the entire
-		// application-instance snapshot. It is handled by the missing-detection loop.
-		if !gvkIsKnownToCluster(apiResourceVersions, i) {
+		// A vanished-GVK resource can no longer be mapped, so it can't be fetched. It is handled by the
+		// missing-detection loop.
+		if !gvkIsKnownToCluster(knownKinds, i) {
 			continue
 		}
 		if i.Manifest == nil {
@@ -404,32 +455,17 @@ func (c *sharedCluster) getMonitoredResources(
 				continue
 			}
 		}
-		targetObjects = append(targetObjects, liveLookupTarget(i.Manifest, gvk, apiResourceVersions[gvk.GroupKind()]))
+		lookupKeys[kube.GetResourceKey(i.Manifest)] = struct{}{}
 	}
 
-	resourceIsDesired := func(resource *cache.Resource) bool {
-		_, found := desiredResources[resource.Info.(ResourceInfo).ResourceKey]
-		return found
-	}
-
-	// Get the live objects directly related to the desired resources
-	// Only live objects that we have previously cached the manifest for will be returned from this function
-	managedLiveObjs, err := c.clusterCache.GetManagedLiveObjs(targetObjects, resourceIsDesired)
-	c.logger.With(slog.Any("managedLiveObjCount", len(managedLiveObjs))).
-		With(slog.Any("targetObjCount", len(targetObjects))).
-		Debug("Got managedLiveObjs")
-
+	// Get the live resources directly related to the desired resources
+	roots, fetchedManifests, err := c.liveRoots(desiredResources, lookupKeys)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
+	c.logger.Debug("Got live roots", slog.Int("rootCount", len(roots)), slog.Int("lookupKeyCount", len(lookupKeys)))
 
-	liveObjs := slices.Collect(maps.Values(managedLiveObjs))
-	managedLiveObjsKeys := make([]kube.ResourceKey, len(managedLiveObjs))
-	for i, liveObj := range liveObjs {
-		managedLiveObjsKeys[i] = kube.GetResourceKey(liveObj)
-	}
-
-	// Go through all managedLiveObjs and their children resources (recursively) to discover parent/child relationships
+	// Go through all the roots and their children resources (recursively) to discover parent/child relationships
 	// The callback runs under the cluster cache's read lock, so it only collects: ResolveManifest can hit the API
 	// server, and holding the lock across network calls stalls watch events and deadlocks nested cache reads
 	type discoveredResource struct {
@@ -437,28 +473,34 @@ func (c *sharedCluster) getMonitoredResources(
 		ownerId  types.UID
 	}
 	var discovered []discoveredResource
-	c.clusterCache.IterateHierarchyV2(
-		managedLiveObjsKeys,
-		func(resource *cache.Resource, namespaceResources map[kube.ResourceKey]*cache.Resource) bool {
-			ownerId, _ := c.getFirstOwnerId(resource, namespaceResources)
-			discovered = append(discovered, discoveredResource{
-				resource: resource,
-				ownerId:  ownerId,
-			})
-			return true
-		},
-	)
+	if len(roots) > 0 {
+		c.clusterCache.IterateHierarchyV2(
+			roots,
+			func(resource *cache.Resource, namespaceResources map[kube.ResourceKey]*cache.Resource) bool {
+				ownerId, _ := c.getFirstOwnerId(resource, namespaceResources)
+				discovered = append(discovered, discoveredResource{
+					resource: resource,
+					ownerId:  ownerId,
+				})
+				return true
+			},
+		)
+	}
 
 	healthChecks := c.healthChecks.current()
 
 	// Keep traversal order: getRootParentResource needs parents recorded before their children
 	for _, d := range discovered {
-		manifest, manifestErr := c.ResolveManifest(context.TODO(), d.resource)
-		if manifestErr != nil {
-			key := d.resource.ResourceKey()
-			c.logger.Warn("Failed to resolve manifest for cached resource",
-				slog.String("resource", key.String()),
-				slog.Any("error", manifestErr))
+		manifest, alreadyFetched := fetchedManifests[d.resource.ResourceKey()]
+		if !alreadyFetched {
+			var manifestErr error
+			manifest, manifestErr = c.ResolveManifest(context.TODO(), d.resource)
+			if manifestErr != nil {
+				key := d.resource.ResourceKey()
+				c.logger.Warn("Failed to resolve manifest for cached resource",
+					slog.String("resource", key.String()),
+					slog.Any("error", manifestErr))
+			}
 		}
 
 		// In some cases, a desired resource is also owned, for example, a secret which is owned by the service account
@@ -514,7 +556,7 @@ func (c *sharedCluster) getMonitoredResources(
 			// Check if this resource type was discovered in the API but excluded from cache tracking.
 			// This happens when SetRespectRBAC is enabled and the service account lacks permission —
 			// the GroupKind remains in GetAPIResources() but is removed from IsNamespaced().
-			if _, existsInAPI := apiResourceVersions[gk]; existsInAPI {
+			if _, existsInAPI := knownKinds[gk]; existsInAPI {
 				if _, isNamespacedErr := c.clusterCache.IsNamespaced(gk); isNamespacedErr != nil {
 					c.logger.Warn("Resource type is not accessible, likely due to insufficient permissions",
 						slog.String("group", gk.Group),

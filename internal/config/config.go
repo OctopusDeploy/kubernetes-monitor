@@ -109,6 +109,14 @@ func GetConfig(flagSet *pflag.FlagSet, overrideConfigPath string) (*Config, erro
 		config.MaxGrpcReceiveMessageSizeBytes = DefaultMaxGrpcReceiveMessageSizeBytes
 	}
 
+	// A concurrency of zero would send nothing, so fall back to the defaults when they are unset.
+	if config.SnapshotSendConcurrency <= 0 {
+		config.SnapshotSendConcurrency = DefaultSnapshotSendConcurrency
+	}
+	if config.UpdateSendConcurrency <= 0 {
+		config.UpdateSendConcurrency = DefaultUpdateSendConcurrency
+	}
+
 	// Add the store to the configuration
 	config.Store = store
 

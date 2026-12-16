@@ -3,13 +3,45 @@ package cluster
 import (
 	"io"
 	"log/slog"
+	"slices"
 	"testing"
+
+	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache"
+	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache/mocks"
+	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
+	"github.com/stretchr/testify/mock"
 )
 
 const testClusterId ClusterId = "cluster-id"
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// holdResources makes the mock cache answer IterateHierarchyV2 as a cache holding only resources would, none
+// of them with children: it offers each one whose key is asked for.
+func holdResources(m *mocks.ClusterCache, resources ...*cache.Resource) {
+	m.On("IterateHierarchyV2", mock.Anything, mock.Anything).Run(func(args mock.Arguments) {
+		keys := args.Get(0).([]kube.ResourceKey)
+		action := args.Get(1).(func(*cache.Resource, map[kube.ResourceKey]*cache.Resource) bool)
+		for _, resource := range resources {
+			if slices.Contains(keys, resource.ResourceKey()) {
+				action(resource, nil)
+			}
+		}
+	}).Return()
+}
+
+// ownedLiveResource is the desired resource as the cache would hold it, with its manifest and an owner. Being
+// owned, it's only reported present when it's looked up by key, so a desired resource that must not be looked
+// up stays out of the present ones.
+func ownedLiveResource(desired DesiredResource) *cache.Resource {
+	key := kube.GetResourceKey(desired.Manifest)
+	apiVersion := desired.Manifest.GetAPIVersion()
+	owners := ownedBy("Owner", "v1", "owner")
+	resource := testResource(key, apiVersion, owners)
+	resource.Resource = testUnstructured(key, apiVersion, owners)
+	return resource
 }
 
 func newTestSharedCluster(t *testing.T, connection ClusterConnection) *sharedCluster {

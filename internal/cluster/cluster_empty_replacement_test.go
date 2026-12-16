@@ -10,7 +10,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,8 +40,6 @@ func newReplacementTestConnection() ClusterConnection {
 	mockCache.On("EnsureSynced").Return(nil)
 	mockCache.On("GetAPIResources").Return([]kube.APIResourceInfo{{GroupKind: deploymentGroupKind}})
 	mockCache.On("IsNamespaced", deploymentGroupKind).Return(true, nil)
-	mockCache.On("GetManagedLiveObjs", mock.Anything, mock.Anything).
-		Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil)
 	mockCache.On("IterateHierarchyV2", mock.Anything, mock.Anything)
 
 	discoveryClient := &MockCachedDiscoveryClient{&fakediscovery.FakeDiscovery{

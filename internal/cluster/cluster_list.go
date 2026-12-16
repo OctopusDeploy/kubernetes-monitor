@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"sync"
 
 	"go.opentelemetry.io/otel/attribute"
 	"k8s.io/client-go/rest"
@@ -110,8 +111,12 @@ func (l *ClusterList) GetCluster(ctx context.Context, id ClusterId) (*Cluster, e
 	return cluster, err
 }
 
+// sweepConcurrency is how many targets a sweep asks for their monitored resources at once. Each target works
+// on its own goroutine, and the consumer of the sweep holds back the ones that have finished.
+const sweepConcurrency = 8
+
 // ApplicationInstanceUpdates refreshes discovery and syncs the cluster cache once per sweep, however many
-// targets there are.
+// targets there are. It asks several targets at a time, so their application instances arrive interleaved.
 func (l *ClusterList) ApplicationInstanceUpdates(ctx context.Context) iter.Seq[*ApplicationInstanceChanges] {
 	return func(yield func(*ApplicationInstanceChanges) bool) {
 		var shared *sharedCluster
@@ -137,15 +142,45 @@ func (l *ClusterList) ApplicationInstanceUpdates(ctx context.Context) iter.Seq[*
 			return
 		}
 
-		for _, cluster := range clusters {
-			updates, err := cluster.applicationInstanceUpdates(ctx)
-			if err != nil {
-				l.logger.Error("Skipping monitored resource sweep for cluster",
-					slog.Any("clusterId", cluster.ClusterId),
-					slog.Any("error", err))
-				continue
-			}
+		// Cancelling releases the workers when the consumer stops early.
+		ctx, cancel := context.WithCancel(ctx)
+		defer cancel()
 
+		pending := make(chan *Cluster, len(clusters))
+		for _, cluster := range clusters {
+			pending <- cluster
+		}
+		close(pending)
+
+		swept := make(chan []*ApplicationInstanceChanges)
+		var workers sync.WaitGroup
+		for range min(sweepConcurrency, len(clusters)) {
+			workers.Go(func() {
+				for cluster := range pending {
+					if ctx.Err() != nil {
+						return
+					}
+					updates, err := cluster.applicationInstanceUpdates(ctx)
+					if err != nil {
+						l.logger.Error("Skipping monitored resource sweep for cluster",
+							slog.Any("clusterId", cluster.ClusterId),
+							slog.Any("error", err))
+						continue
+					}
+					select {
+					case swept <- updates:
+					case <-ctx.Done():
+						return
+					}
+				}
+			})
+		}
+		go func() {
+			workers.Wait()
+			close(swept)
+		}()
+
+		for updates := range swept {
 			for _, update := range updates {
 				if !yield(update) {
 					return

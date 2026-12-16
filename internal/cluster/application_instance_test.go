@@ -15,7 +15,13 @@ import (
 
 // cachedResolver returns res.Resource as-is — used when a test's fixtures
 // already carry their manifests inline.
-type cachedResolver struct{}
+type cachedResolver struct {
+	descendants []*cache.Resource
+}
+
+func (r cachedResolver) Descendants(kube.ResourceKey) []*cache.Resource {
+	return r.descendants
+}
 
 func (cachedResolver) ResolveManifest(_ context.Context, res *cache.Resource) (*unstructured.Unstructured, error) {
 	if res == nil {
@@ -260,6 +266,57 @@ func TestGetChangesForUpdatedResource_AddsChildOfParentResource(t *testing.T) {
 		WithChildMonitoredResources([]*ChildMonitoredResource{&expectedChildMonitoredResource}).
 		Build()
 
+	assertApplicationInstancesEqual(t, &expectedApplicationInstance, &applicationInstance)
+}
+
+// Changes arrive in no particular order: the cache can hold a pod before the StatefulSet that owns it.
+func TestGetChangesForUpdatedResource_AddsDescendantsTheCacheAlreadyHolds(t *testing.T) {
+	desiredResource := NewDesiredResourceBuilder().Build()
+	parentResource := NewPresentMonitoredResourceBuilder().ForDesiredResource(desiredResource).Build()
+
+	applicationInstance := NewApplicationInstanceBuilder().
+		WithDesiredResources([]*DesiredResource{&desiredResource}).
+		WithPresentMonitoredResources([]*PresentMonitoredResource{&parentResource}).
+		Build()
+
+	statefulSet := NewChildMonitoredResourceBuilder().
+		WithName("db").
+		WithPresentResourceOwner(parentResource).
+		Build()
+	pod := NewChildMonitoredResourceBuilder().
+		WithName("db-0").
+		WithChildResourceOwner(statefulSet).
+		Build()
+
+	changes, err := applicationInstance.GetChangesForUpdatedResource(
+		context.TODO(),
+		ClusterId("cluster-id"),
+		cachedResolver{descendants: []*cache.Resource{pod.ToResource(false)}},
+		nil,
+		statefulSet.ToResource(false),
+		nil,
+	)
+	if diff := cmp.Diff(nil, err); diff != "" {
+		t.Fatal(diff)
+	}
+
+	sent := map[kube.ResourceKey]*ChildMonitoredResource{}
+	for _, child := range changes.ChildMonitoredResources {
+		sent[child.ResourceKey()] = child
+	}
+	expected := map[kube.ResourceKey]*ChildMonitoredResource{
+		statefulSet.ResourceKey(): &statefulSet,
+		pod.ResourceKey():         &pod,
+	}
+	if diff := cmp.Diff(expected, sent); diff != "" {
+		t.Error(diff)
+	}
+
+	expectedApplicationInstance := NewApplicationInstanceBuilder().
+		WithDesiredResources([]*DesiredResource{&desiredResource}).
+		WithPresentMonitoredResources([]*PresentMonitoredResource{&parentResource}).
+		WithChildMonitoredResources([]*ChildMonitoredResource{&statefulSet, &pod}).
+		Build()
 	assertApplicationInstancesEqual(t, &expectedApplicationInstance, &applicationInstance)
 }
 

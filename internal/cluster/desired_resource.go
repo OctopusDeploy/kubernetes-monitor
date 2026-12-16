@@ -75,10 +75,8 @@ func (d *DesiredResource) ResolveNamespace(namespacedMap map[schema.GroupKind]bo
 
 		if isNamespaced {
 			d.Details.Namespace = d.AssumedNamespace
-			// Ensure the manifest has the namespace set so gitops-engine's GetManagedLiveObjs
-			// doesn't reject it. When the cache is in namespace-scoped mode
-			// (SetNamespaces + SetClusterResources(false)), GetManagedLiveObjs returns a hard error
-			// for any manifest with an empty .metadata.namespace.
+			// Ensure the manifest has the namespace set, because the live resource is looked up in the
+			// cluster cache by the key the manifest gives it.
 			if d.Manifest != nil && d.Manifest.GetNamespace() == "" && d.AssumedNamespace != "" {
 				d.Manifest.SetNamespace(d.AssumedNamespace)
 			}

@@ -9,7 +9,6 @@ import (
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -37,11 +36,6 @@ func setupForbiddenResourceMockCache(
 }
 
 func addEmptyLiveObjectExpectations(mockCache *mocks.ClusterCache) {
-	mockCache.On(
-		"GetManagedLiveObjs",
-		mock.AnythingOfType("[]*unstructured.Unstructured"),
-		mock.AnythingOfType("func(*cache.Resource) bool"),
-	).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil).Once()
 	mockCache.On(
 		"IterateHierarchyV2",
 		mock.AnythingOfType("[]kube.ResourceKey"),

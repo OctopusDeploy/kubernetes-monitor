@@ -3,11 +3,13 @@ package watcher
 import (
 	"context"
 	"log/slog"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel"
 	"google.golang.org/grpc"
 
+	"github.com/octopusdeploy/kubernetes-monitor/internal/cluster"
 	"github.com/octopusdeploy/kubernetes-monitor/internal/communication"
 	log "github.com/octopusdeploy/kubernetes-monitor/internal/logger"
 	"github.com/octopusdeploy/kubernetes-monitor/internal/octopusdeploy"
@@ -64,33 +66,59 @@ func (w *Watcher) UpdateMonitoredResources(_ context.Context, logger *slog.Logge
 
 	logger.Info("Running resource monitor loop")
 	client := pb.NewLiveStatusServiceClient(conn)
+	sweepStart := time.Now()
 
+	// Taking a slot before starting each send holds the sweep back while Server is the slower side, so only
+	// a few application instances' replacements are in memory at a time.
+	slots := make(chan struct{}, w.SnapshotSendConcurrency)
+	var sends sync.WaitGroup
+	applicationInstanceCount := 0
 	for applicationInstanceUpdate := range w.Clusters.ApplicationInstanceUpdates(localContext) {
-		replaceResourcesRequest, errors := pb.ToReplaceMonitoredResourceRequest(*applicationInstanceUpdate)
+		applicationInstanceCount++
+		slots <- struct{}{}
+		sends.Go(func() {
+			defer func() { <-slots }()
+			sendReplacement(localContext, logger, client, applicationInstanceUpdate)
+		})
+	}
+	sends.Wait()
 
-		if len(errors) > 0 {
-			for _, err := range errors {
-				logger.Error("Error converting resource to update", slog.Any("error", err))
-			}
+	logger.Info(
+		"Resource monitor loop completed",
+		slog.Int("applicationInstances", applicationInstanceCount),
+		slog.Duration("duration", time.Since(sweepStart)),
+	)
+}
+
+func sendReplacement(
+	ctx context.Context, logger *slog.Logger, client pb.LiveStatusServiceClient,
+	replacement *cluster.ApplicationInstanceChanges,
+) {
+	replaceResourcesRequest, errors := pb.ToReplaceMonitoredResourceRequest(*replacement)
+
+	if len(errors) > 0 {
+		for _, err := range errors {
+			logger.Error("Error converting resource to update", slog.Any("error", err))
 		}
+	}
 
-		logger.Info("Sending resource replacement for desired state",
-			slog.Int("presentMonitoredResources", len(replaceResourcesRequest.PresentMonitoredResources)),
-			slog.Int("childMonitoredResources", len(replaceResourcesRequest.ChildMonitoredResources)),
-			slog.Int("missingMonitoredResources", len(replaceResourcesRequest.MissingMonitoredResources)),
-			slog.Int("unknownMonitoredResources", len(replaceResourcesRequest.UnknownMonitoredResources)),
-			slog.Any("key", replaceResourcesRequest.ApplicationInstanceId),
-		)
+	logger.Info("Sending resource replacement for desired state",
+		slog.Int("presentMonitoredResources", len(replaceResourcesRequest.PresentMonitoredResources)),
+		slog.Int("childMonitoredResources", len(replaceResourcesRequest.ChildMonitoredResources)),
+		slog.Int("missingMonitoredResources", len(replaceResourcesRequest.MissingMonitoredResources)),
+		slog.Int("unknownMonitoredResources", len(replaceResourcesRequest.UnknownMonitoredResources)),
+		slog.Any("key", replaceResourcesRequest.ApplicationInstanceId),
+	)
 
-		replaceMonitoredResourcesStart := time.Now()
-		_, err := client.ReplaceMonitoredResources(localContext, replaceResourcesRequest)
-		logger.Info(
-			"ReplaceMonitoredResources completed",
-			slog.Duration("duration", time.Now().Sub(replaceMonitoredResourcesStart)),
-		)
+	replaceMonitoredResourcesStart := time.Now()
+	_, err := client.ReplaceMonitoredResources(ctx, replaceResourcesRequest)
+	logger.Info(
+		"ReplaceMonitoredResources completed",
+		slog.Duration("duration", time.Since(replaceMonitoredResourcesStart)),
+		slog.Any("key", replaceResourcesRequest.ApplicationInstanceId),
+	)
 
-		if err != nil {
-			logger.Error("Error sending resource updates", slog.Any("error", err))
-		}
+	if err != nil {
+		logger.Error("Error sending resource updates", slog.Any("error", err))
 	}
 }
