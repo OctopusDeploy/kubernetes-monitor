@@ -35,13 +35,13 @@ func TestTargetsOnOneClusterOnlyReceiveTheirOwnResources(t *testing.T) {
 			waitForDeployment(ctx, t, cfg, bravo)
 
 			recorder := &recordingUpdater{}
-			clusters := createTestClusterList(t, cfg, recorder, nil)
-			alphaTarget := ensureTestTarget(t, clusters, "machine-alpha")
-			bravoTarget := ensureTestTarget(t, clusters, "machine-bravo")
+			targets := createTestTargetList(t, cfg, recorder, nil)
+			alphaTarget := ensureTestTarget(t, targets, "machine-alpha")
+			bravoTarget := ensureTestTarget(t, targets, "machine-bravo")
 			replaceDesiredDeployments(ctx, t, cfg, alphaTarget, alpha)
 			replaceDesiredDeployments(ctx, t, cfg, bravoTarget, bravo)
 
-			swept := sweepByTarget(ctx, clusters)
+			swept := sweepByTarget(ctx, targets)
 			assertMonitorsOnly(t, swept[alphaTarget.ClusterId], cfg.Namespace(), alpha)
 			assertMonitorsOnly(t, swept[bravoTarget.ClusterId], cfg.Namespace(), bravo)
 
@@ -78,13 +78,13 @@ func TestTargetsSharingADeploymentAreIndependent(t *testing.T) {
 			waitForDeployment(ctx, t, cfg, shared)
 
 			recorder := &recordingUpdater{}
-			clusters := createTestClusterList(t, cfg, recorder, nil)
-			first := ensureTestTarget(t, clusters, "machine-first")
-			second := ensureTestTarget(t, clusters, "machine-second")
+			targets := createTestTargetList(t, cfg, recorder, nil)
+			first := ensureTestTarget(t, targets, "machine-first")
+			second := ensureTestTarget(t, targets, "machine-second")
 			replaceDesiredDeployments(ctx, t, cfg, first, shared)
 			replaceDesiredDeployments(ctx, t, cfg, second, shared)
 
-			swept := sweepByTarget(ctx, clusters)
+			swept := sweepByTarget(ctx, targets)
 			assertMonitorsOnly(t, swept[first.ClusterId], cfg.Namespace(), shared)
 			assertMonitorsOnly(t, swept[second.ClusterId], cfg.Namespace(), shared)
 
@@ -99,7 +99,7 @@ func TestTargetsSharingADeploymentAreIndependent(t *testing.T) {
 			waitForTouch(t, recorder, removedAt, second.ClusterId, shared, "second-only")
 			assertNoUpdatesMentioning(t, recorder, removedAt, first.ClusterId, shared)
 
-			swept = sweepByTarget(ctx, clusters)
+			swept = sweepByTarget(ctx, targets)
 			require.Len(t, swept[first.ClusterId], 1)
 			assert.Zero(t, swept[first.ClusterId][0].GetAllResourceCount())
 			assertMonitorsOnly(t, swept[second.ClusterId], cfg.Namespace(), shared)
@@ -120,10 +120,10 @@ func TestResourceChangesRacingDesiredResourceRemoval(t *testing.T) {
 			waitForDeployment(ctx, t, cfg, racing)
 
 			recorder := &recordingUpdater{}
-			clusters := createTestClusterList(t, cfg, recorder, nil)
-			racer := ensureTestTarget(t, clusters, "machine-racer")
+			targets := createTestTargetList(t, cfg, recorder, nil)
+			racer := ensureTestTarget(t, targets, "machine-racer")
 			// The observer keeps desiring the deployment, proving the watch delivered changes after the removal.
-			observer := ensureTestTarget(t, clusters, "machine-observer")
+			observer := ensureTestTarget(t, targets, "machine-observer")
 			replaceDesiredDeployments(ctx, t, cfg, observer, racing)
 
 			const touchesPerRound = 20
@@ -162,7 +162,7 @@ func TestResourceChangesRacingDesiredResourceRemoval(t *testing.T) {
 				assertNoUpdatesMentioning(t, recorder, removedAt, racer.ClusterId, racing)
 			}
 
-			swept := sweepByTarget(ctx, clusters)
+			swept := sweepByTarget(ctx, targets)
 			require.Len(t, swept[racer.ClusterId], 1)
 			assert.Zero(t, swept[racer.ClusterId][0].GetAllResourceCount())
 			assertMonitorsOnly(t, swept[observer.ClusterId], cfg.Namespace(), racing)
@@ -174,9 +174,9 @@ func TestResourceChangesRacingDesiredResourceRemoval(t *testing.T) {
 			created := "race-created"
 
 			recorder := &recordingUpdater{}
-			clusters := createTestClusterList(t, cfg, recorder, nil)
-			racer := ensureTestTarget(t, clusters, "machine-racer")
-			observer := ensureTestTarget(t, clusters, "machine-observer")
+			targets := createTestTargetList(t, cfg, recorder, nil)
+			racer := ensureTestTarget(t, targets, "machine-racer")
+			observer := ensureTestTarget(t, targets, "machine-observer")
 
 			desired := desiredResourceMap(new(newDesiredDeployment(created, cfg.Namespace())))
 			require.NoError(t, observer.ReplaceDesiredResources(ctx, testApplicationInstanceId, desired, testHashSalt))
@@ -200,7 +200,7 @@ func TestResourceChangesRacingDesiredResourceRemoval(t *testing.T) {
 			waitForTouch(t, recorder, removedAt, observer.ClusterId, created, "settled")
 			assertNoUpdatesMentioning(t, recorder, removedAt, racer.ClusterId, created)
 
-			swept := sweepByTarget(ctx, clusters)
+			swept := sweepByTarget(ctx, targets)
 			require.Len(t, swept[racer.ClusterId], 1)
 			assert.Zero(t, swept[racer.ClusterId][0].GetAllResourceCount())
 			assertMonitorsOnly(t, swept[observer.ClusterId], cfg.Namespace(), created)
@@ -283,10 +283,10 @@ func replaceDesiredDeployments(
 }
 
 func sweepByTarget(
-	ctx context.Context, clusters *cluster.ClusterList,
+	ctx context.Context, targets *cluster.TargetList,
 ) map[cluster.ClusterId][]*cluster.ApplicationInstanceChanges {
 	swept := map[cluster.ClusterId][]*cluster.ApplicationInstanceChanges{}
-	for changes := range clusters.ApplicationInstanceUpdates(ctx) {
+	for changes := range targets.ApplicationInstanceUpdates(ctx) {
 		swept[changes.ClusterId] = append(swept[changes.ClusterId], changes)
 	}
 	return swept

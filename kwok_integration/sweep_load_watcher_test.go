@@ -11,10 +11,10 @@ import (
 )
 
 // newSweepWatcher is the part of a Watcher the resource monitor loop uses.
-func newSweepWatcher(logger *slog.Logger, clusters *cluster.ClusterList) *watcher.Watcher {
+func newSweepWatcher(logger *slog.Logger, targetList *cluster.TargetList) *watcher.Watcher {
 	return &watcher.Watcher{
 		Logger:                  logger,
-		Clusters:                clusters,
+		Targets:                 targetList,
 		SnapshotSendConcurrency: config.DefaultSnapshotSendConcurrency,
 	}
 }

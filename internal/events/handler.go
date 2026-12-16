@@ -18,7 +18,7 @@ type (
 	handlerContextKey   struct{}
 	Handler             struct {
 		Logger     *slog.Logger
-		Clusters   *cluster.ClusterList
+		Targets    *cluster.TargetList
 		client     pb.FetchEventsServiceClient
 		stream     pb.FetchEventsService_FetchEventsClient
 		conn       *grpc.ClientConn
@@ -29,18 +29,18 @@ type (
 )
 
 func NewHandler(
-	clusters *cluster.ClusterList,
+	targets *cluster.TargetList,
 	logger *slog.Logger,
 	parentContext context.Context,
 	grpcConn *grpc.ClientConn,
 ) *Handler {
 	ctx := context.WithValue(parentContext, handlerContextKey{}, "LogsHandler")
 	return &Handler{
-		Logger:   logger,
-		Clusters: clusters,
-		conn:     grpcConn,
-		context:  ctx,
-		ErrCh:    make(chan error),
+		Logger:  logger,
+		Targets: targets,
+		conn:    grpcConn,
+		context: ctx,
+		ErrCh:   make(chan error),
 	}
 }
 
@@ -110,13 +110,13 @@ func (h *Handler) receive() bool {
 		requestLogger.InfoContext(ctx, "Received event request")
 
 		clusterId := eventRequest.ClusterId.FromProto()
-		reqCluster, err := h.Clusters.GetCluster(ctx, clusterId)
+		target, err := h.Targets.GetTarget(ctx, clusterId)
 		if err != nil {
-			requestLogger.ErrorContext(ctx, "Error getting cluster", slog.Any("error", err))
+			requestLogger.ErrorContext(ctx, "Error getting target", slog.Any("error", err))
 			continue
 		}
 
-		events, err := reqCluster.GetEvents(
+		events, err := target.GetEvents(
 			eventRequest.Namespace,
 			eventRequest.Name,
 			eventRequest.Kind,

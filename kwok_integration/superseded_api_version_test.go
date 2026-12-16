@@ -203,16 +203,16 @@ func TestSupersededAPIVersion(t *testing.T) {
 				cfg.Client().RESTConfig(),
 				"/apis/"+widgetGVR(widgetSupersededVersion).GroupVersion().String()+"/",
 			)
-			clusters := createTestClusterListWithConfig(t, restConfig, cluster.NoOpUpdater{}, nil)
-			testCluster := ensureTestTarget(t, clusters, "cluster-id")
-			require.NoError(t, testCluster.ReplaceDesiredResources(
+			targets := createTestTargetListWithConfig(t, restConfig, cluster.NoOpUpdater{}, nil)
+			target := ensureTestTarget(t, targets, "cluster-id")
+			require.NoError(t, target.ReplaceDesiredResources(
 				ctx,
 				testApplicationInstanceId,
 				desiredResourceMap(unresolvedDesiredResource(deployedWidget), unresolvedDesiredResource(deployedHPA)),
 				testHashSalt,
 			))
 
-			applicationInstanceUpdates := testCluster.sweep(ctx)
+			applicationInstanceUpdates := target.sweep(ctx)
 			require.Len(t, applicationInstanceUpdates, 1)
 			update := applicationInstanceUpdates[0]
 

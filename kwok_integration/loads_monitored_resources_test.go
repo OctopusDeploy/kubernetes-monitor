@@ -36,20 +36,20 @@ func TestLoadsMonitoredResources(t *testing.T) {
 				}
 			}
 
-			testCluster := createTestCluster(t, cfg)
-			if err := testCluster.ReplaceDesiredResources(
+			target := createTestTarget(t, cfg)
+			if err := target.ReplaceDesiredResources(
 				ctx, testApplicationInstanceId, desiredResourceMap(desiredDeployments...), testHashSalt,
 			); err != nil {
 				t.Fatal(err)
 			}
 
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("loads present and children resources", func(
 			ctx context.Context, t *testing.T, cfg *envconf.Config,
 		) context.Context {
-			testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
-			applicationInstanceUpdates := testCluster.sweep(ctx)
+			target := ctx.Value(testContextKey("target")).(*testTarget)
+			applicationInstanceUpdates := target.sweep(ctx)
 
 			if len(applicationInstanceUpdates) != 1 {
 				t.Fatalf("Expected 1 ApplicationInstanceUpdate, found %d", len(applicationInstanceUpdates))
@@ -89,16 +89,16 @@ func TestLoadsMonitoredResources(t *testing.T) {
 			return ctx
 		}).
 		Assess("loads missing resources", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
-			testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
+			target := ctx.Value(testContextKey("target")).(*testTarget)
 
 			missingDesiredResource := cluster.NewDesiredResourceBuilder().Build()
-			if err := testCluster.MergeDesiredResources(
+			if err := target.MergeDesiredResources(
 				ctx, testApplicationInstanceId, desiredResourceMap(&missingDesiredResource), testHashSalt,
 			); err != nil {
 				t.Fatal(err)
 			}
 
-			applicationInstanceUpdates := testCluster.sweep(ctx)
+			applicationInstanceUpdates := target.sweep(ctx)
 
 			if len(applicationInstanceUpdates) != 1 {
 				t.Fatalf("Expected 1 ApplicationInstanceUpdate, found %d", len(applicationInstanceUpdates))
@@ -140,22 +140,22 @@ func TestLoadsMonitoredResources(t *testing.T) {
 			// this resource is an ordinary Deployment whose namespace resolves normally, and what
 			// makes it Unknown is that its namespace sits outside the monitored set.
 			//
-			// It gets its own cluster because restricting the shared one to a namespace would
+			// It gets its own target and cluster cache because restricting the shared one to a namespace would
 			// change what the cache watches for every other assessment in this feature.
-			scopedCluster := createTestClusterWithTargetNamespaces(t, cfg, []string{cfg.Namespace()})
+			scopedTarget := createTestTargetWithTargetNamespaces(t, cfg, []string{cfg.Namespace()})
 
 			unknownDesiredResource := newDesiredDeployment(
 				"out-of-scope-deployment",
 				unmonitoredNamespace,
 			)
 
-			if err := scopedCluster.ReplaceDesiredResources(
+			if err := scopedTarget.ReplaceDesiredResources(
 				ctx, testApplicationInstanceId, desiredResourceMap(&unknownDesiredResource), testHashSalt,
 			); err != nil {
 				t.Fatal(err)
 			}
 
-			applicationInstanceUpdates := scopedCluster.sweep(ctx)
+			applicationInstanceUpdates := scopedTarget.sweep(ctx)
 
 			if len(applicationInstanceUpdates) != 1 {
 				t.Fatalf("Expected 1 ApplicationInstanceUpdate, found %d", len(applicationInstanceUpdates))

@@ -27,15 +27,15 @@ func TestDiffMonitoredResources(t *testing.T) {
 
 			desiredResource := *mapToDesiredResource(cfg, *desiredDeployment)
 
-			testCluster := createTestCluster(t, cfg)
-			if err := testCluster.ReplaceDesiredResources(
+			target := createTestTarget(t, cfg)
+			if err := target.ReplaceDesiredResources(
 				ctx, testApplicationInstanceId, desiredResourceMap(&desiredResource), testHashSalt,
 			); err != nil {
 				t.Fatal(err)
 			}
 
 			waitForDeployment(ctx, t, cfg, resourceName)
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("Unmodified: InSync", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			liveDeployment := GetMonitoredDeployment(ctx, t, cfg, resourceName)
@@ -164,14 +164,14 @@ func GetMonitoredDeployment(
 	ctx context.Context, t *testing.T, cfg *envconf.Config, name string,
 ) *cluster.PresentMonitoredResource {
 	t.Helper()
-	testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
+	target := ctx.Value(testContextKey("target")).(*testTarget)
 
 	var monitored *cluster.PresentMonitoredResource
 	require.EventuallyWithT(t, func(c *assert.CollectT) {
 		var live appsv1.Deployment
 		require.NoError(c, cfg.Client().Resources().Get(ctx, name, cfg.Namespace(), &live))
 
-		changes := testCluster.sweep(ctx)
+		changes := target.sweep(ctx)
 		require.Len(c, changes, 1)
 
 		monitored = findPresentResource(changes[0].PresentMonitoredResources, "Deployment", name)

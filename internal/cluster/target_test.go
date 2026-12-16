@@ -16,7 +16,7 @@ import (
 func TestLogParse(t *testing.T) {
 	reader, err := os.Open("../../testdata/longlog.txt")
 	if err != nil {
-		t.Errorf("failed to open cluster.go: %v", err)
+		t.Errorf("failed to open longlog.txt: %v", err)
 		t.Fail()
 	}
 	defer reader.Close()

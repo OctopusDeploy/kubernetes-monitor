@@ -17,14 +17,14 @@ func TestGetLogs(t *testing.T) {
 			for _, podName := range podNames {
 				createBasicPod(ctx, cfg, t, podName)
 			}
-			testCluster := createTestCluster(t, cfg)
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			target := createTestTarget(t, cfg)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("truncate long logs", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			podName := "long-logs"
-			testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
+			target := ctx.Value(testContextKey("target")).(*testTarget)
 
-			returnedLogs, err := testCluster.GetContainerLogs(
+			returnedLogs, err := target.GetContainerLogs(
 				cfg.Namespace(),
 				podName,
 				fmt.Sprintf("%s-container", podName),
@@ -51,9 +51,9 @@ func TestGetLogs(t *testing.T) {
 			ctx context.Context, t *testing.T, cfg *envconf.Config,
 		) context.Context {
 			podName := "short-logs"
-			testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
+			target := ctx.Value(testContextKey("target")).(*testTarget)
 
-			returnedLogs, err := testCluster.GetContainerLogs(
+			returnedLogs, err := target.GetContainerLogs(
 				cfg.Namespace(),
 				podName,
 				fmt.Sprintf("%s-container", podName),

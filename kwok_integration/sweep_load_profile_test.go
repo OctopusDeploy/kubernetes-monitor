@@ -394,7 +394,7 @@ func profileSweepUnderLoad(
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	server, conn := startFakeServer(t, cfg)
 
-	clusters := cluster.NewClusterList(
+	targetList := cluster.NewTargetList(
 		t.Context(),
 		withQPS(env.Client().RESTConfig(), cfg.api),
 		logger,
@@ -402,7 +402,7 @@ func profileSweepUnderLoad(
 		nil,
 		false,
 	)
-	seedLoadTargets(ctx, t, clusters, namePrefix, cfg)
+	seedLoadTargets(ctx, t, targetList, namePrefix, cfg)
 	waitForServerToGoQuiet(t, server)
 
 	churnClient := highQPSClient(t, env, cfg.api)
@@ -418,7 +418,7 @@ func profileSweepUnderLoad(
 	before, changesBefore, sweepStart := server.counts(), changesMade.Load(), time.Now()
 	server.peakInFlight.Store(0)
 
-	w := newSweepWatcher(logger, clusters)
+	w := newSweepWatcher(logger, targetList)
 	w.UpdateMonitoredResources(ctx, logger, conn)
 
 	sweepTook := time.Since(sweepStart)
@@ -451,15 +451,15 @@ func profileSweepUnderLoad(
 // seedLoadTargets deploys every application instance to its target, the way Octopus would. Targets are
 // seeded side by side; one target's application instances go one at a time, as its commands would.
 func seedLoadTargets(
-	ctx context.Context, t *testing.T, clusters *cluster.ClusterList, namePrefix string, cfg sweepLoadConfig,
+	ctx context.Context, t *testing.T, targetList *cluster.TargetList, namePrefix string, cfg sweepLoadConfig,
 ) {
 	t.Helper()
 	start := time.Now()
-	targets := make([]*cluster.Cluster, cfg.targets)
+	targets := make([]*cluster.Target, cfg.targets)
 	for i := range targets {
-		target, err := clusters.EnsureCluster(ctx, cluster.ClusterId(fmt.Sprintf("machine-%d", i)))
+		target, err := targetList.EnsureTarget(ctx, cluster.ClusterId(fmt.Sprintf("machine-%d", i)))
 		if err != nil {
-			t.Fatalf("EnsureCluster: %v", err)
+			t.Fatalf("EnsureTarget: %v", err)
 		}
 		targets[i] = target
 	}

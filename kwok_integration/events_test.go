@@ -19,13 +19,13 @@ func TestGetEvents(t *testing.T) {
 	eventsFeature := features.New("corev1/events").
 		Setup(func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			createBasicPod(ctx, cfg, t, testPodName)
-			testCluster := createTestCluster(t, cfg)
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			target := createTestTarget(t, cfg)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("get events", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
-			testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
+			target := ctx.Value(testContextKey("target")).(*testTarget)
 
-			returnedEvents, err := testCluster.GetEvents(cfg.Namespace(), testPodName, "Pod", ctx)
+			returnedEvents, err := target.GetEvents(cfg.Namespace(), testPodName, "Pod", ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
