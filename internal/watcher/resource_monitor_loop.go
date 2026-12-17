@@ -69,8 +69,9 @@ func (w *Watcher) UpdateMonitoredResources(_ context.Context, logger *slog.Logge
 	sweepStart := time.Now()
 
 	// Taking a slot before starting each send holds the sweep back while Server is the slower side, so only
-	// a few application instances' replacements are in memory at a time.
-	slots := make(chan struct{}, w.SnapshotSendConcurrency)
+	// a few application instances' replacements are in memory at a time. With no slots the first send would
+	// wait forever, so a Watcher built without a concurrency sends one at a time.
+	slots := make(chan struct{}, max(w.SnapshotSendConcurrency, 1))
 	var sends sync.WaitGroup
 	applicationInstanceCount := 0
 	for applicationInstanceUpdate := range w.Clusters.ApplicationInstanceUpdates(localContext) {

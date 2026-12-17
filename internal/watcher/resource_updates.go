@@ -278,8 +278,11 @@ func (q *sendQueue) logDepth(logger *slog.Logger) {
 }
 
 // DefaultMonitoredResourcesUpdater sends monitored resource changes to Server. The workers send several
-// application instances' changes at once, but one application instance's changes reach Server in the order
-// they were made, with changes to the same resource collapsed into its latest state.
+// application instances' changes at once, but what is sent through here for one application instance reaches
+// Server in the order it was queued, with changes to the same resource collapsed into its latest state.
+//
+// The resource monitor loop sends its replacements to Server itself, so one of those and an update queued
+// here can still arrive in either order.
 type DefaultMonitoredResourcesUpdater struct {
 	logger    *slog.Logger
 	sendQueue *sendQueue
@@ -292,7 +295,8 @@ func NewDefaultMonitoredResourcesUpdater(
 		logger:    logger,
 		sendQueue: newSendQueue(),
 	}
-	for i := 0; i < concurrentConnections; i++ {
+	// Without a worker nothing queued would ever be sent.
+	for range max(concurrentConnections, 1) {
 		go obj.sendQueue.runWorker(conn)
 	}
 	go obj.sendQueue.logDepth(logger)

@@ -95,7 +95,7 @@ func TestGetMonitoredResources_FiltersTargetObjectsViaResourceFilter(t *testing.
 	// beforehand.
 	holdResources(&mockCache, ownedLiveResource(keptPod), ownedLiveResource(droppedDeployment))
 
-	present, _, _, _, err := shared.getMonitoredResources(
+	present, _, _, _, err := shared.getMonitoredResources(t.Context(),
 		testClusterId, desiredResources, crypto.HashSalt("salt"), true,
 	)
 	if !assert.NoError(t, err) {

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"maps"
+	"sync"
 	"time"
 
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache"
@@ -271,6 +272,7 @@ func knownGroupKinds(apiResources []kube.APIResourceInfo) map[schema.GroupKind]s
 // gitops-engine's GetManagedLiveObjs makes the same choice, but by testing every resource in the cache for
 // each application instance, which is what made a sweep of a large cluster take longer than its period.
 func (c *sharedCluster) liveRoots(
+	ctx context.Context,
 	desiredResources map[kube.ResourceKey]*DesiredResource, lookupKeys map[kube.ResourceKey]struct{},
 ) ([]kube.ResourceKey, map[kube.ResourceKey]*unstructured.Unstructured, error) {
 	candidates := make([]kube.ResourceKey, 0, len(desiredResources)+len(lookupKeys))
@@ -311,24 +313,47 @@ func (c *sharedCluster) liveRoots(
 
 	// The cache only keeps the manifests of resources a target was already interested in when it listed them,
 	// so a newly desired resource has none until it's next listed. Fetching it also confirms it still exists.
+	// A large deployment is all newly desired, so they're fetched a few at a time rather than one by one.
+	manifests := make([]*unstructured.Unstructured, len(unconfirmed))
+	errs := make([]error, len(unconfirmed))
+	slots := make(chan struct{}, manifestFetchConcurrency)
+	var fetches sync.WaitGroup
+	for i, resource := range unconfirmed {
+		if ctx.Err() != nil {
+			break
+		}
+		slots <- struct{}{}
+		fetches.Go(func() {
+			defer func() { <-slots }()
+			manifests[i], errs[i] = c.ResolveManifest(ctx, resource)
+		})
+	}
+	fetches.Wait()
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+
 	fetched := make(map[kube.ResourceKey]*unstructured.Unstructured, len(unconfirmed))
-	for _, resource := range unconfirmed {
+	for i, resource := range unconfirmed {
 		key := resource.ResourceKey()
-		manifest, err := c.ResolveManifest(context.TODO(), resource)
-		if apierrors.IsNotFound(err) {
+		if apierrors.IsNotFound(errs[i]) {
 			continue
 		}
-		if err != nil {
-			return nil, nil, fmt.Errorf("getting %s, which the cache holds no manifest for: %w", key, err)
+		if errs[i] != nil {
+			return nil, nil, fmt.Errorf("getting %s, which the cache holds no manifest for: %w", key, errs[i])
 		}
 		roots = append(roots, key)
-		fetched[key] = manifest
+		fetched[key] = manifests[i]
 	}
 
 	return roots, fetched, nil
 }
 
+// manifestFetchConcurrency is how many manifests one application instance's rescan fetches at once.
+const manifestFetchConcurrency = 8
+
 func (c *sharedCluster) getMonitoredResources(
+	ctx context.Context,
 	clusterId ClusterId,
 	desiredResources map[kube.ResourceKey]*DesiredResource,
 	hashSalt crypto.HashSalt,
@@ -459,7 +484,7 @@ func (c *sharedCluster) getMonitoredResources(
 	}
 
 	// Get the live resources directly related to the desired resources
-	roots, fetchedManifests, err := c.liveRoots(desiredResources, lookupKeys)
+	roots, fetchedManifests, err := c.liveRoots(ctx, desiredResources, lookupKeys)
 	if err != nil {
 		return nil, nil, nil, nil, err
 	}
@@ -494,7 +519,7 @@ func (c *sharedCluster) getMonitoredResources(
 		manifest, alreadyFetched := fetchedManifests[d.resource.ResourceKey()]
 		if !alreadyFetched {
 			var manifestErr error
-			manifest, manifestErr = c.ResolveManifest(context.TODO(), d.resource)
+			manifest, manifestErr = c.ResolveManifest(ctx, d.resource)
 			if manifestErr != nil {
 				key := d.resource.ResourceKey()
 				c.logger.Warn("Failed to resolve manifest for cached resource",

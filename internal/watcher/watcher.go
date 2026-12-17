@@ -43,6 +43,20 @@ type Watcher struct {
 	subscribers sync.WaitGroup
 }
 
+// sendConcurrency is a configured concurrency, or its default when it was set to something that would send
+// nothing.
+func sendConcurrency(l *slog.Logger, setting string, configured, fallback int) int {
+	if configured > 0 {
+		return configured
+	}
+	l.Warn("Ignoring a send concurrency below 1 and using the default",
+		slog.String("setting", setting),
+		slog.Int("configured", configured),
+		slog.Int("default", fallback),
+	)
+	return fallback
+}
+
 // NewWatcher Creates a new watcher service with the provided configuration.
 func NewWatcher(ctx context.Context, c *config.Config, l *slog.Logger) (*Watcher, error) {
 	rootCertificates, err := certpool.GetRootCertificatePool(c.CaCertificatePath)
@@ -83,7 +97,11 @@ func NewWatcher(ctx context.Context, c *config.Config, l *slog.Logger) (*Watcher
 		return nil, err
 	}
 
-	defaultMonitoredResourcesUpdater := NewDefaultMonitoredResourcesUpdater(conn, l, c.UpdateSendConcurrency)
+	defaultMonitoredResourcesUpdater := NewDefaultMonitoredResourcesUpdater(
+		conn,
+		l,
+		sendConcurrency(l, "update-send-concurrency", c.UpdateSendConcurrency, config.DefaultUpdateSendConcurrency),
+	)
 
 	if len(c.TargetNamespaces) > 0 {
 		l.Info("Namespace-scoped monitoring enabled",
@@ -93,9 +111,11 @@ func NewWatcher(ctx context.Context, c *config.Config, l *slog.Logger) (*Watcher
 
 	errCh := make(chan error)
 	watcher := &Watcher{
-		ResourceMonitorPeriod:   c.ResourceMonitorPeriod,
-		SnapshotSendConcurrency: c.SnapshotSendConcurrency,
-		InstallationId:          c.InstallationId,
+		ResourceMonitorPeriod: c.ResourceMonitorPeriod,
+		SnapshotSendConcurrency: sendConcurrency(
+			l, "snapshot-send-concurrency", c.SnapshotSendConcurrency, config.DefaultSnapshotSendConcurrency,
+		),
+		InstallationId: c.InstallationId,
 		Clusters: cluster.NewClusterList(
 			ctx,
 			k8sConfig,

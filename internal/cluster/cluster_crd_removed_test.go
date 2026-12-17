@@ -62,7 +62,7 @@ func TestGetMonitoredResources_GvkGone_Unresolved_ReportedMissing(t *testing.T) 
 	widget := newWidgetDesired("widget-id", "my-widget", false)
 	desired := map[kube.ResourceKey]*DesiredResource{widget.ResourceKey(): &widget}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(testClusterId, desired, "salt", true)
+	_, _, missing, unknown, err := shared.getMonitoredResources(t.Context(), testClusterId, desired, "salt", true)
 	assert.NoError(t, err)
 	assert.Contains(t, missing, widget.Id, "vanished-GVK resource should be Missing")
 	assert.NotContains(t, unknown, widget.Id, "vanished-GVK resource should not be Unknown")
@@ -80,7 +80,7 @@ func TestGetMonitoredResources_GvkGone_Resolved_ReportedMissing_NotSentToLiveLoo
 	shared := newTestSharedCluster(t, ClusterConnection{Cache: m})
 	desired := map[kube.ResourceKey]*DesiredResource{widget.ResourceKey(): &widget}
 
-	present, _, missing, unknown, err := shared.getMonitoredResources(testClusterId, desired, "salt", true)
+	present, _, missing, unknown, err := shared.getMonitoredResources(t.Context(), testClusterId, desired, "salt", true)
 	assert.NoError(t, err)
 	assert.NotContains(t, present, widget.Id, "vanished-GVK resolved resource should not be looked up")
 	assert.Contains(t, missing, widget.Id, "vanished-GVK resolved resource should be Missing")
@@ -98,7 +98,7 @@ func TestGetMonitoredResources_GvkGone_DiscoveryUnhealthy_StaysUnknown(t *testin
 	widget := newWidgetDesired("widget-id", "my-widget", true)
 	desired := map[kube.ResourceKey]*DesiredResource{widget.ResourceKey(): &widget}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(testClusterId, desired, "salt", false)
+	_, _, missing, unknown, err := shared.getMonitoredResources(t.Context(), testClusterId, desired, "salt", false)
 	assert.NoError(t, err)
 	assert.Contains(t, unknown, widget.Id, "absent GVK under unhealthy discovery should stay Unknown")
 	assert.NotContains(t, missing, widget.Id, "absent GVK under unhealthy discovery must not be Missing")
@@ -114,7 +114,7 @@ func TestGetMonitoredResources_GvkKnown_Unresolved_StaysUnknown(t *testing.T) {
 	widget := newWidgetDesired("widget-id", "my-widget", false)
 	desired := map[kube.ResourceKey]*DesiredResource{widget.ResourceKey(): &widget}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(testClusterId, desired, "salt", true)
+	_, _, missing, unknown, err := shared.getMonitoredResources(t.Context(), testClusterId, desired, "salt", true)
 	assert.NoError(t, err)
 	assert.Contains(t, unknown, widget.Id, "known-GVK but unresolved namespace should stay Unknown")
 	assert.NotContains(t, missing, widget.Id)

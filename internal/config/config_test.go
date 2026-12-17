@@ -52,8 +52,6 @@ var ExpectedDefaultRegisterConfig = Config{
 		ResourceMonitorPeriod:          5 * time.Minute,
 		MaxGrpcSendMessageSizeBytes:    DefaultMaxGrpcSendMessageSizeBytes,
 		MaxGrpcReceiveMessageSizeBytes: DefaultMaxGrpcReceiveMessageSizeBytes,
-		SnapshotSendConcurrency:        DefaultSnapshotSendConcurrency,
-		UpdateSendConcurrency:          DefaultUpdateSendConcurrency,
 	},
 	TransientConfig: TransientConfig{
 		ConfigurationStoreType: ConfigurationStoreTypeFile,
@@ -331,9 +329,8 @@ func TestGetConfig_Returns_GrpcMessageSizes_WhenEnvironmentVariablesAreSet(t *te
 	}
 }
 
-// TestGetConfig_SendConcurrency covers the three ways the values are reached: GetConfig's own fallback, which
-// a concurrency of zero must never get past because it would send nothing; the flag defaults, which are
-// string literals that cannot reference the constants; and the environment variables the Helm chart renders.
+// TestGetConfig_SendConcurrency covers the flag defaults, which are string literals that cannot reference the
+// constants, and the environment variables the Helm chart renders.
 func TestGetConfig_SendConcurrency(t *testing.T) {
 	assertConcurrency := func(t *testing.T, config *Config, snapshot, update int) {
 		t.Helper()
@@ -344,11 +341,6 @@ func TestGetConfig_SendConcurrency(t *testing.T) {
 			t.Errorf("UpdateSendConcurrency = %d, want %d", config.UpdateSendConcurrency, update)
 		}
 	}
-
-	t.Run("Defaults when the run flags are not registered", func(t *testing.T) {
-		config, _ := GetConfig(setupFlags(), "")
-		assertConcurrency(t, config, DefaultSnapshotSendConcurrency, DefaultUpdateSendConcurrency)
-	})
 
 	t.Run("Flag defaults match the constants", func(t *testing.T) {
 		flagSet := setupFlags()
@@ -366,17 +358,6 @@ func TestGetConfig_SendConcurrency(t *testing.T) {
 		RunFlagSetter{flagSet}.InitFlags()
 		config, _ := GetConfig(flagSet, "")
 		assertConcurrency(t, config, 3, 25)
-	})
-
-	t.Run("Zero falls back to the defaults", func(t *testing.T) {
-		t.Cleanup(envSetter(map[string]string{
-			"SNAPSHOT_SEND_CONCURRENCY": "0",
-			"UPDATE_SEND_CONCURRENCY":   "0",
-		}))
-		flagSet := setupFlags()
-		RunFlagSetter{flagSet}.InitFlags()
-		config, _ := GetConfig(flagSet, "")
-		assertConcurrency(t, config, DefaultSnapshotSendConcurrency, DefaultUpdateSendConcurrency)
 	})
 }
 

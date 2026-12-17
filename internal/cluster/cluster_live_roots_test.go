@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"context"
 	"testing"
 
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache"
@@ -68,13 +69,33 @@ func TestGetMonitoredResources_CachedWithoutManifest_IsFetchedToConfirmItExists(
 		deleted.ResourceKey(): &deleted,
 	}
 
-	present, _, missing, _, err := shared.getMonitoredResources(testClusterId, desired, "salt", true)
+	present, _, missing, _, err := shared.getMonitoredResources(t.Context(), testClusterId, desired, "salt", true)
 	require.NoError(t, err)
 
 	require.Contains(t, present, live.Id, "a resource the cluster still has should be present")
 	assert.NotNil(t, present[live.Id].Manifest, "the fetched manifest should be reported")
 	assert.Contains(t, missing, deleted.Id, "a resource the cluster no longer has should be missing")
 	assert.NotContains(t, present, deleted.Id)
+}
+
+// A sweep that is cancelled part way must not report resources it never got to fetch as missing.
+func TestGetMonitoredResources_CachedWithoutManifest_FailsWhenCancelled(t *testing.T) {
+	deployments := schema.GroupKind{Group: "apps", Kind: "Deployment"}
+	desiredResource := newDeploymentDesired("id", "app")
+
+	mockCache := &mocks.ClusterCache{}
+	mockCache.On("GetClusterInfo").Return(cache.ClusterInfo{})
+	mockCache.On("GetAPIResources").Return([]kube.APIResourceInfo{{GroupKind: deployments}})
+	mockCache.On("IsNamespaced", deployments).Return(true, nil)
+	holdResources(mockCache, testResource(kube.GetResourceKey(desiredResource.Manifest), "apps/v1", nil))
+
+	shared := newTestSharedCluster(t, ClusterConnection{Cache: mockCache})
+	desired := map[kube.ResourceKey]*DesiredResource{desiredResource.ResourceKey(): &desiredResource}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	_, _, _, _, err := shared.getMonitoredResources(ctx, testClusterId, desired, "salt", true)
+	require.ErrorIs(t, err, context.Canceled)
 }
 
 // A desired resource that isn't looked up by key is still found when the cache holds its manifest and nothing
@@ -96,7 +117,7 @@ func TestGetMonitoredResources_DesiredButNotLookedUp_IsPresentWhenCachedUnowned(
 	shared := newTestSharedCluster(t, ClusterConnection{Cache: mockCache})
 	desired := map[kube.ResourceKey]*DesiredResource{desiredResource.ResourceKey(): &desiredResource}
 
-	present, _, missing, _, err := shared.getMonitoredResources(testClusterId, desired, "salt", true)
+	present, _, missing, _, err := shared.getMonitoredResources(t.Context(), testClusterId, desired, "salt", true)
 	require.NoError(t, err)
 	assert.Contains(t, present, desiredResource.Id)
 	assert.NotContains(t, missing, desiredResource.Id)

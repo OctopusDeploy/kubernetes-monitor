@@ -37,43 +37,6 @@ func (u channelUpdater) Replace(_ context.Context, replacement *ApplicationInsta
 	u.replacements <- replacement
 }
 
-// blockedUpdater stands in for an updater whose send queue is full: Update doesn't return until released.
-type blockedUpdater struct {
-	channelUpdater
-	entered chan struct{}
-	release chan struct{}
-}
-
-func (u blockedUpdater) Update(ctx context.Context, update *ApplicationInstanceChanges) {
-	u.entered <- struct{}{}
-	<-u.release
-	u.channelUpdater.Update(ctx, update)
-}
-
-func TestTarget_AnswersItsMailboxWhileASendIsBlocked(t *testing.T) {
-	desired := NewDesiredResourceBuilder().WithName("web").WithNamespace("default").Build()
-	shared := newTestSharedCluster(t, newTargetsTestConnection())
-	applicationInstance, present := monitoringDeployment("app", desired)
-	updater := blockedUpdater{newChannelUpdater(), make(chan struct{}, 10), make(chan struct{})}
-	target := startTarget(t, shared, testClusterId, updater, applicationInstance)
-
-	change := updated(present)
-	shared.interests.route(change.newRes, change.oldRes, nil)
-	<-updater.entered
-
-	_, ok := storedApplicationInstance(t, target, "app")
-	assert.True(t, ok, "the target should answer while its send is blocked")
-
-	// A change that arrives during the blocked send waits its turn rather than being dropped.
-	shared.interests.route(change.newRes, change.oldRes, nil)
-	waitForIdle(t, target)
-	assertNoChanges(t, updater.updates)
-
-	close(updater.release)
-	awaitChanges(t, updater.updates)
-	awaitChanges(t, updater.updates)
-}
-
 func awaitChanges(t *testing.T, changes chan *ApplicationInstanceChanges) *ApplicationInstanceChanges {
 	t.Helper()
 	select {

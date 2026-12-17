@@ -71,7 +71,7 @@ func TestGetMonitoredResources_SkipsClusterScopedInNamespaceScopedMode(t *testin
 	// Only the namespaced in-scope resource should be looked up live — not the cluster-scoped one
 	holdResources(&mockCache, ownedLiveResource(clusterScopedDesired))
 
-	present, _, missing, unknown, err := shared.getMonitoredResources(
+	present, _, missing, unknown, err := shared.getMonitoredResources(t.Context(),
 		testClusterId,
 		desiredResources,
 		crypto.HashSalt("salt"),
@@ -158,7 +158,7 @@ func TestGetMonitoredResources_MarksForbiddenResourcesAsUnknown(t *testing.T) {
 		forbiddenDesired.ResourceKey(): &forbiddenDesired,
 	}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(
+	_, _, missing, unknown, err := shared.getMonitoredResources(t.Context(),
 		testClusterId,
 		desiredResources,
 		crypto.HashSalt("salt"),
@@ -249,7 +249,7 @@ func TestGetMonitoredResources_SkipsOutOfScopeNamespacesBeforeGetManagedLiveObjs
 			}
 			holdResources(&mockCache, ownedLiveResource(outOfScopeDesired))
 
-			present, _, missing, unknown, err := shared.getMonitoredResources(
+			present, _, missing, unknown, err := shared.getMonitoredResources(t.Context(),
 				testClusterId,
 				desiredResources,
 				crypto.HashSalt("salt"),

@@ -106,37 +106,16 @@ func newCluster(
 	return c, nil
 }
 
-// run hands each change's updates to a goroutine to send, so that an updater that is slow to take them can't
-// stop the target answering its mailbox. It takes no further change until that send finishes, so a backlog
-// stays in the change queue, which folds repeat changes to a resource into one.
 func (c *Cluster) run(ctx context.Context, changes <-chan resourceChange) {
 	state := newClusterState(c.ClusterId, c.logger, c.shared)
-	sent := make(chan struct{}, 1)
-	sending := false
 	for {
-		// Receiving from a nil channel blocks forever, so select never picks that case.
-		next := changes
-		if sending {
-			next = nil
-		}
-
 		select {
 		case <-ctx.Done():
 			return
 		case op := <-c.mailbox.ops:
 			op(state)
-		case <-sent:
-			sending = false
-		case change := <-next:
-			updates := state.applyResourceChange(ctx, change)
-			if len(updates) == 0 {
-				continue
-			}
-			sending = true
-			go func() {
-				c.sendResourceChangeUpdates(ctx, updates)
-				sent <- struct{}{}
-			}()
+		case change := <-changes:
+			c.sendResourceChangeUpdates(ctx, state.applyResourceChange(ctx, change))
 		}
 	}
 }

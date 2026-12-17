@@ -86,7 +86,13 @@ func TestGetMonitoredResources_ForbiddenResource_NoParentChild(t *testing.T) {
 		forbiddenDesired.ResourceKey(): &forbiddenDesired,
 	}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(testClusterId, desiredResources, "salt", true)
+	_, _, missing, unknown, err := shared.getMonitoredResources(
+		t.Context(),
+		testClusterId,
+		desiredResources,
+		"salt",
+		true,
+	)
 	if !assert.NoError(t, err) {
 		return
 	}
@@ -139,7 +145,13 @@ func TestGetMonitoredResources_ForbiddenParentResource(t *testing.T) {
 		forbiddenDesired.ResourceKey(): &forbiddenDesired,
 	}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(testClusterId, desiredResources, "salt", true)
+	_, _, missing, unknown, err := shared.getMonitoredResources(
+		t.Context(),
+		testClusterId,
+		desiredResources,
+		"salt",
+		true,
+	)
 	if !assert.NoError(t, err) {
 		return
 	}

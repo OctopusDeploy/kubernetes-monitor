@@ -297,6 +297,7 @@ func (a *ApplicationInstance) ReplaceMonitoredResourcesFromCluster(
 	a.resolveNamespaces(namespacedMap)
 
 	present, child, missing, unknown, err := cluster.getMonitoredResources(
+		ctx,
 		clusterId,
 		a.desiredResources,
 		a.hashSalt,
