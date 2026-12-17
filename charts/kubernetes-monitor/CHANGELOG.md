@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.51.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/kubernetes-monitor-chart-v0.50.0...kubernetes-monitor-chart-v0.51.0) (2026-12-17)
+
+
+### Features
+
+* **main:** release 0.35.0 ([#60](https://github.com/OctopusDeploy/kubernetes-monitor/issues/60)) ([ccb3f54](https://github.com/OctopusDeploy/kubernetes-monitor/commit/ccb3f54cd039da762bdffde2adec2bce9ba6fc54))
+* send resource snapshots concurrently and collapse queued updates per application instance ([#56](https://github.com/OctopusDeploy/kubernetes-monitor/issues/56)) ([9570aec](https://github.com/OctopusDeploy/kubernetes-monitor/commit/9570aecd451cb7531a159e583adc9dae0cef1e9c))
+
 ## [0.50.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/kubernetes-monitor-chart-v0.49.0...kubernetes-monitor-chart-v0.50.0) (2026-12-15)
 
 

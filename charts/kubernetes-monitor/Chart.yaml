@@ -9,5 +9,5 @@ maintainers:
     email: support@octopus.com
     url: https://octopus.com
 type: application
-version: 0.50.0
+version: 0.51.0
 appVersion: 0.35.0
