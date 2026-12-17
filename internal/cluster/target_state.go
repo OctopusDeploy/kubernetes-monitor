@@ -18,18 +18,18 @@ import (
 	"github.com/octopusdeploy/kubernetes-monitor/internal/crypto"
 )
 
-// clusterState is a target's mutable state and every operation that changes it. Only the target's goroutine
-// holds it, through the Cluster's mailbox, so it isn't safe for concurrent use. Operations return the changes
-// to send rather than sending them, so the Cluster does all the talking to Octopus.
-type clusterState struct {
+// targetState is a target's mutable state and every operation that changes it. Only the target's goroutine
+// holds it, through the Target's mailbox, so it isn't safe for concurrent use. Operations return the changes
+// to send rather than sending them, so the Target does all the talking to Octopus.
+type targetState struct {
 	clusterId            ClusterId
 	logger               *slog.Logger
 	shared               *sharedCluster
 	applicationInstances map[ApplicationInstanceId]*ApplicationInstance
 }
 
-func newClusterState(clusterId ClusterId, logger *slog.Logger, shared *sharedCluster) *clusterState {
-	return &clusterState{
+func newTargetState(clusterId ClusterId, logger *slog.Logger, shared *sharedCluster) *targetState {
+	return &targetState{
 		clusterId:            clusterId,
 		logger:               logger,
 		shared:               shared,
@@ -37,18 +37,18 @@ func newClusterState(clusterId ClusterId, logger *slog.Logger, shared *sharedClu
 	}
 }
 
-func (s *clusterState) upsertApplicationInstance(applicationInstance *ApplicationInstance) {
+func (s *targetState) upsertApplicationInstance(applicationInstance *ApplicationInstance) {
 	s.applicationInstances[applicationInstance.ApplicationInstanceId] = applicationInstance
 }
 
-func (s *clusterState) getApplicationInstance(
+func (s *targetState) getApplicationInstance(
 	applicationInstanceId ApplicationInstanceId,
 ) (*ApplicationInstance, bool) {
 	applicationInstance, ok := s.applicationInstances[applicationInstanceId]
 	return applicationInstance, ok
 }
 
-func (s *clusterState) getOrCreateApplicationInstance(
+func (s *targetState) getOrCreateApplicationInstance(
 	applicationInstanceId ApplicationInstanceId, hashSalt crypto.HashSalt,
 ) *ApplicationInstance {
 	applicationInstance, found := s.getApplicationInstance(applicationInstanceId)
@@ -59,7 +59,7 @@ func (s *clusterState) getOrCreateApplicationInstance(
 	return applicationInstance
 }
 
-func (s *clusterState) deleteDesiredResourcesExceptForVersion(
+func (s *targetState) deleteDesiredResourcesExceptForVersion(
 	ctx context.Context, applicationInstanceId ApplicationInstanceId, versionToKeep Version,
 ) {
 	if applicationInstance, ok := s.getApplicationInstance(applicationInstanceId); ok {
@@ -68,7 +68,7 @@ func (s *clusterState) deleteDesiredResourcesExceptForVersion(
 	}
 }
 
-func (s *clusterState) deleteDesiredResources(
+func (s *targetState) deleteDesiredResources(
 	ctx context.Context, applicationInstanceId ApplicationInstanceId, resourceIds []DesiredResourceId,
 ) {
 	if applicationInstance, ok := s.getApplicationInstance(applicationInstanceId); ok {
@@ -77,13 +77,13 @@ func (s *clusterState) deleteDesiredResources(
 	}
 }
 
-func (s *clusterState) mergeDesiredResources(
+func (s *targetState) mergeDesiredResources(
 	ctx context.Context,
 	applicationInstanceId ApplicationInstanceId,
 	desiredResources map[kube.ResourceKey]*DesiredResource,
 	hashSalt crypto.HashSalt,
 ) (*ApplicationInstanceChanges, error) {
-	ctx, span := tracer.Start(ctx, "Cluster.mergeDesiredResources")
+	ctx, span := tracer.Start(ctx, "Target.mergeDesiredResources")
 	defer span.End()
 	s.setDesiredResourceAttributes(span, applicationInstanceId, desiredResources)
 
@@ -143,13 +143,13 @@ func (s *clusterState) mergeDesiredResources(
 	}, nil
 }
 
-func (s *clusterState) replaceDesiredResources(
+func (s *targetState) replaceDesiredResources(
 	ctx context.Context,
 	applicationInstanceId ApplicationInstanceId,
 	desiredResources map[kube.ResourceKey]*DesiredResource,
 	hashSalt crypto.HashSalt,
 ) (*ApplicationInstanceChanges, error) {
-	ctx, span := tracer.Start(ctx, "Cluster.replaceDesiredResources")
+	ctx, span := tracer.Start(ctx, "Target.replaceDesiredResources")
 	defer span.End()
 	s.setDesiredResourceAttributes(span, applicationInstanceId, desiredResources)
 
@@ -165,10 +165,10 @@ func (s *clusterState) replaceDesiredResources(
 }
 
 // monitoredResourceUpdates expects the caller to have synced the shared cluster, once for every target.
-func (s *clusterState) monitoredResourceUpdates(ctx context.Context) []*ApplicationInstanceChanges {
+func (s *targetState) monitoredResourceUpdates(ctx context.Context) []*ApplicationInstanceChanges {
 	var updates []*ApplicationInstanceChanges
 	for applicationInstanceId, applicationInstance := range s.applicationInstances {
-		ctx, span := tracer.Start(ctx, "Cluster.applicationInstanceUpdates")
+		ctx, span := tracer.Start(ctx, "Target.applicationInstanceUpdates")
 		span.SetAttributes(attribute.String("applicationInstanceId", string(applicationInstanceId)))
 		span.SetAttributes(attribute.String("clusterId", string(s.clusterId)))
 
@@ -191,8 +191,8 @@ func (s *clusterState) monitoredResourceUpdates(ctx context.Context) []*Applicat
 
 // applyResourceChange runs on the target's goroutine, outside the cache's lock, so it's free to fetch
 // manifests from the API server.
-func (s *clusterState) applyResourceChange(ctx context.Context, change resourceChange) []*ApplicationInstanceChanges {
-	ctx, span := tracer.Start(ctx, "Cluster.applyResourceChange")
+func (s *targetState) applyResourceChange(ctx context.Context, change resourceChange) []*ApplicationInstanceChanges {
+	ctx, span := tracer.Start(ctx, "Target.applyResourceChange")
 	defer span.End()
 
 	span.SetAttributes(attribute.String("clusterId", string(s.clusterId)))
@@ -209,10 +209,10 @@ func (s *clusterState) applyResourceChange(ctx context.Context, change resourceC
 	return updates
 }
 
-func (s *clusterState) changesForUpdatedResource(
+func (s *targetState) changesForUpdatedResource(
 	ctx context.Context, newRes *cache.Resource, oldRes *cache.Resource,
 ) ([]*ApplicationInstanceChanges, error) {
-	ctx, span := tracer.Start(ctx, "Cluster.changesForUpdatedResource")
+	ctx, span := tracer.Start(ctx, "Target.changesForUpdatedResource")
 	defer span.End()
 	span.SetAttributes(attribute.String("clusterId", string(s.clusterId)))
 	var oldKey kube.ResourceKey
@@ -230,7 +230,7 @@ func (s *clusterState) changesForUpdatedResource(
 	var updateApplicationInstanceRequests []*ApplicationInstanceChanges
 	var errs error
 	for applicationInstanceId, applicationInstance := range s.applicationInstances {
-		instanceCtx, instanceSpan := tracer.Start(ctx, "Cluster.changesForUpdatedResource")
+		instanceCtx, instanceSpan := tracer.Start(ctx, "Target.changesForUpdatedResource")
 		instanceSpan.SetAttributes(attribute.String("applicationInstanceId", string(applicationInstanceId)))
 
 		updateApplicationInstanceRequest, err := applicationInstance.GetChangesForUpdatedResource(
@@ -260,7 +260,7 @@ func (s *clusterState) changesForUpdatedResource(
 
 // rescan publishes the target's interests before syncing so that, on the cluster's first sync, the cache
 // keeps the manifests of the resources just desired.
-func (s *clusterState) rescan(ctx context.Context, applicationInstance *ApplicationInstance) error {
+func (s *targetState) rescan(ctx context.Context, applicationInstance *ApplicationInstance) error {
 	s.upsertApplicationInstance(applicationInstance)
 	s.publishInterests(ctx)
 
@@ -278,7 +278,7 @@ func (s *clusterState) rescan(ctx context.Context, applicationInstance *Applicat
 	return nil
 }
 
-func (s *clusterState) logFailedRescan(applicationInstance *ApplicationInstance, err error) {
+func (s *targetState) logFailedRescan(applicationInstance *ApplicationInstance, err error) {
 	s.logger.Error(
 		"Failed to get monitored resources",
 		slog.Any("error", err),
@@ -286,7 +286,7 @@ func (s *clusterState) logFailedRescan(applicationInstance *ApplicationInstance,
 	)
 }
 
-func (s *clusterState) resolveNamespaces(
+func (s *targetState) resolveNamespaces(
 	ctx context.Context, desiredResources map[kube.ResourceKey]*DesiredResource,
 ) map[kube.ResourceKey]*DesiredResource {
 	namespacedMap, _ := s.shared.namespaceMapWithHealth(ctx)
@@ -307,13 +307,13 @@ func (s *clusterState) resolveNamespaces(
 	return resolved
 }
 
-func (s *clusterState) publishInterests(ctx context.Context) {
+func (s *targetState) publishInterests(ctx context.Context) {
 	if err := s.shared.interests.set(ctx, s.clusterId, s.resourceKeysOfInterest()); err != nil {
-		s.logger.Warn("Failed to publish the resources this cluster monitors", slog.Any("error", err))
+		s.logger.Warn("Failed to publish the resources this target monitors", slog.Any("error", err))
 	}
 }
 
-func (s *clusterState) resourceKeysOfInterest() map[kube.ResourceKey]struct{} {
+func (s *targetState) resourceKeysOfInterest() map[kube.ResourceKey]struct{} {
 	keys := map[kube.ResourceKey]struct{}{}
 	for _, applicationInstance := range s.applicationInstances {
 		for key := range applicationInstance.resourceKeysOfInterest() {
@@ -323,7 +323,7 @@ func (s *clusterState) resourceKeysOfInterest() map[kube.ResourceKey]struct{} {
 	return keys
 }
 
-func (s *clusterState) setDesiredResourceAttributes(
+func (s *targetState) setDesiredResourceAttributes(
 	span trace.Span, applicationInstanceId ApplicationInstanceId,
 	desiredResources map[kube.ResourceKey]*DesiredResource,
 ) {

@@ -79,7 +79,7 @@ func TestGetMonitoredResources_AfterOutOfOrderPopulate_DoesNotCrash(t *testing.T
 		WithManifest(deployment).
 		Build()
 
-	state := newClusterState(testClusterId, discardLogger(), nil)
+	state := newTargetState(testClusterId, discardLogger(), nil)
 	appInstance := NewApplicationInstanceBuilder().
 		WithDesiredResources([]*DesiredResource{&desired}).
 		Build()

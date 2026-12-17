@@ -20,7 +20,7 @@ go test -tags=memory_profile -timeout=60m \
 
 Each scenario creates deployments in a KWOK cluster, seeds some of them as
 desired resources, and syncs the real gitops-engine cluster cache through a
-`cluster.ClusterList`, the way the monitor does.
+`cluster.TargetList`, the way the monitor does.
 
 `TestCacheMemoryProfile_500Targets` reproduces a single monitor serving 500
 Octopus machines that all point at the same cluster: it splits the desired

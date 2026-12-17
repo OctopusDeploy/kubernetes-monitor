@@ -44,21 +44,21 @@ func newStubAPIServer(t *testing.T) *rest.Config {
 	return &rest.Config{Host: server.URL}
 }
 
-func TestEnsureCluster_CreatesCluster(t *testing.T) {
+func TestEnsureTarget_CreatesTarget(t *testing.T) {
 	restConfig := newStubAPIServer(t)
-	clusterList := NewClusterList(t.Context(), restConfig, discardLogger(), NoOpUpdater{}, nil, false)
+	targets := NewTargetList(t.Context(), restConfig, discardLogger(), NoOpUpdater{}, nil, false)
 	clusterId := ClusterId("cluster-id")
 
-	cluster, err := clusterList.EnsureCluster(t.Context(), clusterId)
+	target, err := targets.EnsureTarget(t.Context(), clusterId)
 	if err != nil {
-		t.Errorf("Failed to ensure cluster: %s", err.Error())
+		t.Errorf("Failed to ensure target: %s", err.Error())
 	}
 
-	if diff := cmp.Diff(clusterId, cluster.ClusterId); diff != "" {
+	if diff := cmp.Diff(clusterId, target.ClusterId); diff != "" {
 		t.Error(diff)
 	}
 
-	applicationInstanceCount, err := ask(t.Context(), cluster.mailbox, func(state *clusterState) int {
+	applicationInstanceCount, err := ask(t.Context(), target.mailbox, func(state *targetState) int {
 		return len(state.applicationInstances)
 	})
 	if err != nil {
@@ -69,19 +69,19 @@ func TestEnsureCluster_CreatesCluster(t *testing.T) {
 	}
 }
 
-func TestEnsureCluster_ReturnsExistingCluster(t *testing.T) {
+func TestEnsureTarget_ReturnsExistingTarget(t *testing.T) {
 	restConfig := newStubAPIServer(t)
-	clusterList := NewClusterList(t.Context(), restConfig, discardLogger(), NoOpUpdater{}, nil, false)
+	targets := NewTargetList(t.Context(), restConfig, discardLogger(), NoOpUpdater{}, nil, false)
 	clusterId := ClusterId("cluster-id")
 
-	existing, err := clusterList.EnsureCluster(t.Context(), clusterId)
+	existing, err := targets.EnsureTarget(t.Context(), clusterId)
 	if err != nil {
-		t.Fatalf("Failed to ensure cluster during test setup: %s", err.Error())
+		t.Fatalf("Failed to ensure target during test setup: %s", err.Error())
 	}
 
-	actual, err := clusterList.EnsureCluster(t.Context(), clusterId)
+	actual, err := targets.EnsureTarget(t.Context(), clusterId)
 	if err != nil {
-		t.Errorf("Failed to ensure cluster: %s", err.Error())
+		t.Errorf("Failed to ensure target: %s", err.Error())
 	}
 
 	if diff := cmp.Diff(clusterId, actual.ClusterId); diff != "" {
@@ -89,21 +89,21 @@ func TestEnsureCluster_ReturnsExistingCluster(t *testing.T) {
 	}
 
 	if actual != existing {
-		t.Error("expected the existing cluster to be returned")
+		t.Error("expected the existing target to be returned")
 	}
 }
 
-func TestEnsureCluster_DifferentIdsShareOneClusterConnection(t *testing.T) {
+func TestEnsureTarget_DifferentIdsShareOneClusterConnection(t *testing.T) {
 	restConfig := newStubAPIServer(t)
-	clusterList := NewClusterList(t.Context(), restConfig, discardLogger(), NoOpUpdater{}, nil, false)
+	targets := NewTargetList(t.Context(), restConfig, discardLogger(), NoOpUpdater{}, nil, false)
 
-	first, err := clusterList.EnsureCluster(t.Context(), "first")
+	first, err := targets.EnsureTarget(t.Context(), "first")
 	if err != nil {
-		t.Fatalf("Failed to ensure first cluster: %s", err.Error())
+		t.Fatalf("Failed to ensure first target: %s", err.Error())
 	}
-	second, err := clusterList.EnsureCluster(t.Context(), "second")
+	second, err := targets.EnsureTarget(t.Context(), "second")
 	if err != nil {
-		t.Fatalf("Failed to ensure second cluster: %s", err.Error())
+		t.Fatalf("Failed to ensure second target: %s", err.Error())
 	}
 
 	if first == second {

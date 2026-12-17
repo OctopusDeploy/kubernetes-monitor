@@ -16,21 +16,21 @@ import (
 
 var assertSyncErr = errors.New("cluster cache sync failed")
 
-// newSweepTestClusterList builds targets that share one mock cluster cache, so tests can count how many
+// newSweepTestTargetList builds targets that share one mock cluster cache, so tests can count how many
 // times a single sweep syncs it.
-func newSweepTestClusterList(t *testing.T, mockCache *mocks.ClusterCache, targetCount, instanceCount int) *ClusterList {
+func newSweepTestTargetList(t *testing.T, mockCache *mocks.ClusterCache, targetCount, instanceCount int) *TargetList {
 	t.Helper()
 
 	clientset := k8sfake.NewSimpleClientset()
-	clusterList := NewClusterListFromConnection(t.Context(), discardLogger(), NoOpUpdater{}, ClusterConnection{
+	targets := NewTargetListFromConnection(t.Context(), discardLogger(), NoOpUpdater{}, ClusterConnection{
 		Cache:     mockCache,
 		Discovery: &MockCachedDiscoveryClient{FakeDiscovery: clientset.Discovery().(*fake.FakeDiscovery)},
 	})
 
 	for target := range targetCount {
-		c, err := clusterList.EnsureCluster(t.Context(), ClusterId(fmt.Sprintf("cluster-%d", target)))
+		c, err := targets.EnsureTarget(t.Context(), ClusterId(fmt.Sprintf("cluster-%d", target)))
 		if err != nil {
-			t.Fatalf("EnsureCluster: %v", err)
+			t.Fatalf("EnsureTarget: %v", err)
 		}
 		for i := range instanceCount {
 			instance := NewApplicationInstanceBuilder().
@@ -41,7 +41,7 @@ func newSweepTestClusterList(t *testing.T, mockCache *mocks.ClusterCache, target
 		}
 	}
 
-	return clusterList
+	return targets
 }
 
 func TestApplicationInstanceUpdates_SyncsOncePerSweepAcrossTargets(t *testing.T) {
@@ -56,10 +56,10 @@ func TestApplicationInstanceUpdates_SyncsOncePerSweepAcrossTargets(t *testing.T)
 	).Return()
 
 	const targetCount, instanceCount = 2, 3
-	clusterList := newSweepTestClusterList(t, mockCache, targetCount, instanceCount)
+	targets := newSweepTestTargetList(t, mockCache, targetCount, instanceCount)
 
 	swept := 0
-	for range clusterList.ApplicationInstanceUpdates(t.Context()) {
+	for range targets.ApplicationInstanceUpdates(t.Context()) {
 		swept++
 	}
 
@@ -76,10 +76,10 @@ func TestApplicationInstanceUpdates_SkipsSweepWhenSyncFails(t *testing.T) {
 	mockCache.On("EnsureSynced").Return(assertSyncErr).Once()
 	mockCache.On("GetClusterInfo").Return(cache.ClusterInfo{Server: "test-server"})
 
-	clusterList := newSweepTestClusterList(t, mockCache, 2, 3)
+	targets := newSweepTestTargetList(t, mockCache, 2, 3)
 
 	swept := 0
-	for range clusterList.ApplicationInstanceUpdates(t.Context()) {
+	for range targets.ApplicationInstanceUpdates(t.Context()) {
 		swept++
 	}
 

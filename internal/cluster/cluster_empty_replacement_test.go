@@ -52,10 +52,10 @@ func newReplacementTestConnection() ClusterConnection {
 	return ClusterConnection{Cache: mockCache, Discovery: discoveryClient}
 }
 
-func countApplicationInstanceUpdates(t *testing.T, clusterList *ClusterList) int {
+func countApplicationInstanceUpdates(t *testing.T, targets *TargetList) int {
 	t.Helper()
 	count := 0
-	for range clusterList.ApplicationInstanceUpdates(t.Context()) {
+	for range targets.ApplicationInstanceUpdates(t.Context()) {
 		count++
 	}
 
@@ -64,24 +64,24 @@ func countApplicationInstanceUpdates(t *testing.T, clusterList *ClusterList) int
 
 func TestApplicationInstanceUpdates(t *testing.T) {
 	t.Run("Reports an empty application instance on every sweep", func(t *testing.T) {
-		clusterList := NewClusterListFromConnection(
+		targets := NewTargetListFromConnection(
 			t.Context(), discardLogger(), NoOpUpdater{}, newReplacementTestConnection())
-		testCluster, err := clusterList.EnsureCluster(t.Context(), testClusterId)
+		target, err := targets.EnsureTarget(t.Context(), testClusterId)
 		require.NoError(t, err)
 
 		applicationInstance := NewApplicationInstanceBuilder().
 			WithDesiredResources([]*DesiredResource{}).
 			Build()
-		seedApplicationInstances(t, testCluster, &applicationInstance)
+		seedApplicationInstances(t, target, &applicationInstance)
 
-		assert.Equal(t, 1, countApplicationInstanceUpdates(t, clusterList),
+		assert.Equal(t, 1, countApplicationInstanceUpdates(t, targets),
 			"Server has to be told the application instance monitors nothing")
 
-		_, stillListed := storedApplicationInstance(t, testCluster, applicationInstance.ApplicationInstanceId)
+		_, stillListed := storedApplicationInstance(t, target, applicationInstance.ApplicationInstanceId)
 		assert.True(t, stillListed,
 			"an application instance reported as empty stays listed so Server can refill it")
 
-		assert.Equal(t, 1, countApplicationInstanceUpdates(t, clusterList),
+		assert.Equal(t, 1, countApplicationInstanceUpdates(t, targets),
 			"the empty instance stays in the sweep and is reported again")
 	})
 }
@@ -89,16 +89,16 @@ func TestApplicationInstanceUpdates(t *testing.T) {
 func TestReplaceDesiredResources(t *testing.T) {
 	t.Run("Empty list for an unknown application instance reports it as empty", func(t *testing.T) {
 		updater := &recordingUpdater{}
-		testCluster := newTestCluster(t, newTestSharedCluster(t, newReplacementTestConnection()), updater)
+		target := newTestTarget(t, newTestSharedCluster(t, newReplacementTestConnection()), updater)
 
-		err := testCluster.ReplaceDesiredResources(
+		err := target.ReplaceDesiredResources(
 			t.Context(), "never-seen", map[kube.ResourceKey]*DesiredResource{}, "fake-salt")
 
 		require.NoError(t, err)
 		assert.Len(t, updater.replacements, 1,
 			"Server has to be told the application instance monitors nothing")
 
-		stored, created := storedApplicationInstance(t, testCluster, "never-seen")
+		stored, created := storedApplicationInstance(t, target, "never-seen")
 		require.True(t, created,
 			"the application instance has to be tracked so later replacements are diffed against it")
 		assert.Empty(t, stored.GetDesiredResources())
@@ -110,10 +110,10 @@ func TestReplaceDesiredResources(t *testing.T) {
 		applicationInstance := NewApplicationInstanceBuilder().
 			WithDesiredResources([]*DesiredResource{&existing}).
 			Build()
-		testCluster := newTestCluster(
+		target := newTestTarget(
 			t, newTestSharedCluster(t, newReplacementTestConnection()), updater, &applicationInstance)
 
-		err := testCluster.ReplaceDesiredResources(
+		err := target.ReplaceDesiredResources(
 			t.Context(), applicationInstance.ApplicationInstanceId,
 			map[kube.ResourceKey]*DesiredResource{}, "fake-salt")
 
@@ -121,7 +121,7 @@ func TestReplaceDesiredResources(t *testing.T) {
 		assert.Len(t, updater.replacements, 1,
 			"an instance Server has already been told about has to be told it is now empty")
 
-		stored, found := storedApplicationInstance(t, testCluster, applicationInstance.ApplicationInstanceId)
+		stored, found := storedApplicationInstance(t, target, applicationInstance.ApplicationInstanceId)
 		require.True(t, found)
 		assert.Empty(t, stored.GetDesiredResources())
 	})

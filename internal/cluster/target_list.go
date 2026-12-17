@@ -14,14 +14,14 @@ import (
 	"k8s.io/client-go/rest"
 )
 
-// ClusterList owns every Octopus machine sent to this monitor. They all monitor the configured cluster
-// through one sharedCluster, connected when the first machine arrives.
-type ClusterList struct {
+// TargetList owns every target Octopus has sent this monitor. They all monitor the configured cluster
+// through one sharedCluster, connected when the first target arrives.
+type TargetList struct {
 	logger  *slog.Logger
-	mailbox mailbox[clusterRegistry]
+	mailbox mailbox[targetRegistry]
 }
 
-type clusterRegistry struct {
+type targetRegistry struct {
 	// lifetime bounds the shared cluster and every target, which outlive the requests that create them.
 	lifetime context.Context
 
@@ -29,21 +29,21 @@ type clusterRegistry struct {
 	updater MonitoredResourcesUpdater
 	connect func() (*sharedCluster, error)
 
-	shared   *sharedCluster
-	clusters map[ClusterId]*Cluster
+	shared  *sharedCluster
+	targets map[ClusterId]*Target
 }
 
-// NewClusterList ties the lifetime of every target, and the cluster connection they share, to parentContext.
-func NewClusterList(
+// NewTargetList ties the lifetime of every target, and the cluster connection they share, to parentContext.
+func NewTargetList(
 	parentContext context.Context,
 	defaultClusterConfig *rest.Config,
 	logger *slog.Logger,
 	defaultMonitoredResourcesUpdater MonitoredResourcesUpdater,
 	targetNamespaces []string,
 	clusterScopedResources bool,
-) *ClusterList {
+) *TargetList {
 	// TODO: When handling API targets these defaults will need to be updated
-	return newClusterList(parentContext, logger, defaultMonitoredResourcesUpdater, func() (*sharedCluster, error) {
+	return newTargetList(parentContext, logger, defaultMonitoredResourcesUpdater, func() (*sharedCluster, error) {
 		if defaultClusterConfig == nil {
 			return nil, errors.New("no cluster connectivity configuration found")
 		}
@@ -52,63 +52,63 @@ func NewClusterList(
 	})
 }
 
-// NewClusterListFromConnection is NewClusterList over a connection that's already been made, such as fakes
-// in tests. The connection's cache isn't told what the targets are interested in, because NewClusterList
+// NewTargetListFromConnection is NewTargetList over a connection that's already been made, such as fakes
+// in tests. The connection's cache isn't told what the targets are interested in, because NewTargetList
 // does that while building the cache.
-func NewClusterListFromConnection(
+func NewTargetListFromConnection(
 	parentContext context.Context,
 	logger *slog.Logger,
 	monitoredResourcesUpdater MonitoredResourcesUpdater,
 	connection ClusterConnection,
-) *ClusterList {
-	return newClusterList(parentContext, logger, monitoredResourcesUpdater, func() (*sharedCluster, error) {
+) *TargetList {
+	return newTargetList(parentContext, logger, monitoredResourcesUpdater, func() (*sharedCluster, error) {
 		return connection.sharedCluster(logger, newResourceInterests(parentContext, logger)), nil
 	})
 }
 
-func newClusterList(
+func newTargetList(
 	parentContext context.Context,
 	logger *slog.Logger,
 	updater MonitoredResourcesUpdater,
 	connect func() (*sharedCluster, error),
-) *ClusterList {
-	l := &ClusterList{
+) *TargetList {
+	l := &TargetList{
 		logger:  logger,
-		mailbox: newMailbox[clusterRegistry](parentContext.Done()),
+		mailbox: newMailbox[targetRegistry](parentContext.Done()),
 	}
-	go l.mailbox.serve(&clusterRegistry{
+	go l.mailbox.serve(&targetRegistry{
 		lifetime: parentContext,
 		logger:   logger,
 		updater:  updater,
 		connect:  connect,
-		clusters: map[ClusterId]*Cluster{},
+		targets:  map[ClusterId]*Target{},
 	})
 	return l
 }
 
-func (l *ClusterList) EnsureCluster(ctx context.Context, id ClusterId) (*Cluster, error) {
-	ctx, span := tracer.Start(ctx, "ClusterList.EnsureCluster")
+func (l *TargetList) EnsureTarget(ctx context.Context, id ClusterId) (*Target, error) {
+	ctx, span := tracer.Start(ctx, "TargetList.EnsureTarget")
 	defer span.End()
 	span.SetAttributes(attribute.String("clusterId", string(id)))
 
-	var cluster *Cluster
-	err := call(ctx, l.mailbox, func(registry *clusterRegistry) (err error) {
-		cluster, err = registry.ensure(id)
+	var target *Target
+	err := call(ctx, l.mailbox, func(registry *targetRegistry) (err error) {
+		target, err = registry.ensure(id)
 		return err
 	})
-	return cluster, err
+	return target, err
 }
 
-func (l *ClusterList) GetCluster(ctx context.Context, id ClusterId) (*Cluster, error) {
-	var cluster *Cluster
-	err := call(ctx, l.mailbox, func(registry *clusterRegistry) error {
+func (l *TargetList) GetTarget(ctx context.Context, id ClusterId) (*Target, error) {
+	var target *Target
+	err := call(ctx, l.mailbox, func(registry *targetRegistry) error {
 		var ok bool
-		if cluster, ok = registry.clusters[id]; !ok {
-			return fmt.Errorf("machine %s does not exist", id)
+		if target, ok = registry.targets[id]; !ok {
+			return fmt.Errorf("target %s does not exist", id)
 		}
 		return nil
 	})
-	return cluster, err
+	return target, err
 }
 
 // sweepConcurrency is how many targets a sweep asks for their monitored resources at once. Each target works
@@ -117,15 +117,15 @@ const sweepConcurrency = 8
 
 // ApplicationInstanceUpdates refreshes discovery and syncs the cluster cache once per sweep, however many
 // targets there are. It asks several targets at a time, so their application instances arrive interleaved.
-func (l *ClusterList) ApplicationInstanceUpdates(ctx context.Context) iter.Seq[*ApplicationInstanceChanges] {
+func (l *TargetList) ApplicationInstanceUpdates(ctx context.Context) iter.Seq[*ApplicationInstanceChanges] {
 	return func(yield func(*ApplicationInstanceChanges) bool) {
 		var shared *sharedCluster
-		var clusters []*Cluster
-		if err := do(ctx, l.mailbox, func(registry *clusterRegistry) {
+		var targets []*Target
+		if err := do(ctx, l.mailbox, func(registry *targetRegistry) {
 			shared = registry.shared
-			clusters = slices.Collect(maps.Values(registry.clusters))
+			targets = slices.Collect(maps.Values(registry.targets))
 		}); err != nil {
-			l.logger.Error("Skipping monitored resource sweep because the clusters are unavailable",
+			l.logger.Error("Skipping monitored resource sweep because the targets are unavailable",
 				slog.Any("error", err))
 			return
 		}
@@ -146,24 +146,24 @@ func (l *ClusterList) ApplicationInstanceUpdates(ctx context.Context) iter.Seq[*
 		ctx, cancel := context.WithCancel(ctx)
 		defer cancel()
 
-		pending := make(chan *Cluster, len(clusters))
-		for _, cluster := range clusters {
-			pending <- cluster
+		pending := make(chan *Target, len(targets))
+		for _, target := range targets {
+			pending <- target
 		}
 		close(pending)
 
 		swept := make(chan []*ApplicationInstanceChanges)
 		var workers sync.WaitGroup
-		for range min(sweepConcurrency, len(clusters)) {
+		for range min(sweepConcurrency, len(targets)) {
 			workers.Go(func() {
-				for cluster := range pending {
+				for target := range pending {
 					if ctx.Err() != nil {
 						return
 					}
-					updates, err := cluster.applicationInstanceUpdates(ctx)
+					updates, err := target.applicationInstanceUpdates(ctx)
 					if err != nil {
-						l.logger.Error("Skipping monitored resource sweep for cluster",
-							slog.Any("clusterId", cluster.ClusterId),
+						l.logger.Error("Skipping monitored resource sweep for target",
+							slog.Any("clusterId", target.ClusterId),
 							slog.Any("error", err))
 						continue
 					}
@@ -190,9 +190,9 @@ func (l *ClusterList) ApplicationInstanceUpdates(ctx context.Context) iter.Seq[*
 	}
 }
 
-func (r *clusterRegistry) ensure(id ClusterId) (*Cluster, error) {
-	if cluster, ok := r.clusters[id]; ok {
-		return cluster, nil
+func (r *targetRegistry) ensure(id ClusterId) (*Target, error) {
+	if target, ok := r.targets[id]; ok {
+		return target, nil
 	}
 
 	if r.shared == nil {
@@ -203,11 +203,11 @@ func (r *clusterRegistry) ensure(id ClusterId) (*Cluster, error) {
 		r.shared = shared
 	}
 
-	cluster, err := newCluster(r.lifetime, id, r.logger, r.shared, r.updater)
+	target, err := newTarget(r.lifetime, id, r.logger, r.shared, r.updater)
 	if err != nil {
 		return nil, err
 	}
 
-	r.clusters[id] = cluster
-	return cluster, nil
+	r.targets[id] = target
+	return target, nil
 }

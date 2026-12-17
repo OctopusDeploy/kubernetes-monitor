@@ -57,9 +57,9 @@ func assertNoChanges(t *testing.T, changes chan *ApplicationInstanceChanges) {
 	}
 }
 
-func waitForIdle(t *testing.T, c *Cluster) {
+func waitForIdle(t *testing.T, c *Target) {
 	t.Helper()
-	require.NoError(t, do(t.Context(), c.mailbox, func(*clusterState) {}))
+	require.NoError(t, do(t.Context(), c.mailbox, func(*targetState) {}))
 }
 
 // newTargetsTestConnection is a cluster with no live objects, so a rescan reports every desired resource as
@@ -88,9 +88,9 @@ func newTargetsTestConnection() ClusterConnection {
 func startTarget(
 	t *testing.T, shared *sharedCluster, id ClusterId, updater MonitoredResourcesUpdater,
 	applicationInstances ...*ApplicationInstance,
-) *Cluster {
+) *Target {
 	t.Helper()
-	c, err := newCluster(t.Context(), id, discardLogger(), shared, updater)
+	c, err := newTarget(t.Context(), id, discardLogger(), shared, updater)
 	require.NoError(t, err)
 	seedApplicationInstances(t, c, applicationInstances...)
 	return c
@@ -155,9 +155,9 @@ func TestTargets_ShareResourceChanges(t *testing.T) {
 func TestTarget_OrdersResourceChangesAgainstDesiredState(t *testing.T) {
 	desired := NewDesiredResourceBuilder().WithName("web").WithNamespace("default").Build()
 
-	applyInOrder := func(t *testing.T, c *Cluster, change resourceChange) {
+	applyInOrder := func(t *testing.T, c *Target, change resourceChange) {
 		t.Helper()
-		require.NoError(t, do(t.Context(), c.mailbox, func(state *clusterState) {
+		require.NoError(t, do(t.Context(), c.mailbox, func(state *targetState) {
 			c.sendResourceChangeUpdates(t.Context(), state.applyResourceChange(t.Context(), change))
 		}))
 	}

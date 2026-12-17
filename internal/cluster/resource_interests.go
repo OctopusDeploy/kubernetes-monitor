@@ -37,7 +37,7 @@ func newResourceInterests(ctx context.Context, logger *slog.Logger) *resourceInt
 	return r
 }
 
-// There's no unsubscribe because every target shares the index's lifetime (the ClusterList's), so a target
+// There's no unsubscribe because every target shares the index's lifetime (the TargetList's), so a target
 // never stops reading while the index routes to it. Removing a target on its own would need one that drops
 // both its subscriber and its keys, and route would need to stop waiting on a target that has gone.
 func (r *resourceInterests) subscribe(ctx context.Context, target ClusterId, changes chan<- resourceChange) error {

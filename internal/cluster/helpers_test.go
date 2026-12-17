@@ -49,26 +49,26 @@ func newTestSharedCluster(t *testing.T, connection ClusterConnection) *sharedClu
 	return connection.sharedCluster(discardLogger(), newResourceInterests(t.Context(), discardLogger()))
 }
 
-// newTestCluster starts a target over shared that already holds applicationInstances.
-func newTestCluster(
+// newTestTarget starts a target over shared that already holds applicationInstances.
+func newTestTarget(
 	t *testing.T,
 	shared *sharedCluster,
 	updater MonitoredResourcesUpdater,
 	applicationInstances ...*ApplicationInstance,
-) *Cluster {
+) *Target {
 	t.Helper()
-	c, err := newCluster(t.Context(), testClusterId, discardLogger(), shared, updater)
+	c, err := newTarget(t.Context(), testClusterId, discardLogger(), shared, updater)
 	if err != nil {
-		t.Fatalf("newCluster: %v", err)
+		t.Fatalf("newTarget: %v", err)
 	}
 
 	seedApplicationInstances(t, c, applicationInstances...)
 	return c
 }
 
-func seedApplicationInstances(t *testing.T, c *Cluster, applicationInstances ...*ApplicationInstance) {
+func seedApplicationInstances(t *testing.T, c *Target, applicationInstances ...*ApplicationInstance) {
 	t.Helper()
-	err := do(t.Context(), c.mailbox, func(state *clusterState) {
+	err := do(t.Context(), c.mailbox, func(state *targetState) {
 		for _, applicationInstance := range applicationInstances {
 			state.upsertApplicationInstance(applicationInstance)
 		}
@@ -81,13 +81,13 @@ func seedApplicationInstances(t *testing.T, c *Cluster, applicationInstances ...
 
 // storedApplicationInstance reads the target's application instance through its mailbox, so the read is
 // ordered after every operation sent before it.
-func storedApplicationInstance(t *testing.T, c *Cluster, id ApplicationInstanceId) (*ApplicationInstance, bool) {
+func storedApplicationInstance(t *testing.T, c *Target, id ApplicationInstanceId) (*ApplicationInstance, bool) {
 	t.Helper()
 	type stored struct {
 		applicationInstance *ApplicationInstance
 		ok                  bool
 	}
-	result, err := ask(t.Context(), c.mailbox, func(state *clusterState) stored {
+	result, err := ask(t.Context(), c.mailbox, func(state *targetState) stored {
 		applicationInstance, ok := state.getApplicationInstance(id)
 		return stored{applicationInstance, ok}
 	})

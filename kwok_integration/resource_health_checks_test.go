@@ -108,18 +108,18 @@ return {status = "Healthy"}
 				}}).
 				Build()
 
-			testCluster := createTestCluster(t, cfg)
-			require.NoError(t, testCluster.ReplaceDesiredResources(
+			target := createTestTarget(t, cfg)
+			require.NoError(t, target.ReplaceDesiredResources(
 				ctx, testApplicationInstanceId, desiredResourceMap(&desiredResource), testHashSalt,
 			))
 
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("reports the health the check works out", func(
 			ctx context.Context, t *testing.T, cfg *envconf.Config,
 		) context.Context {
-			testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
-			applicationInstanceUpdates := testCluster.sweep(ctx)
+			target := ctx.Value(testContextKey("target")).(*testTarget)
+			applicationInstanceUpdates := target.sweep(ctx)
 			require.Len(t, applicationInstanceUpdates, 1)
 			require.Len(t, applicationInstanceUpdates[0].PresentMonitoredResources, 1)
 

@@ -43,9 +43,9 @@ func TestSanitizeSecrets(t *testing.T) {
 				return nil
 			}
 
-			testCluster := createTestCluster(t, cfg)
-			setupApplicationInstance(ctx, t, createdSecret, gvk, testCluster)
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			target := createTestTarget(t, cfg)
+			setupApplicationInstance(ctx, t, createdSecret, gvk, target)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("data hashed", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			resource := getPresentMonitoredResource(ctx, t)
@@ -77,7 +77,7 @@ func setupApplicationInstance(
 	t *testing.T,
 	createdSecret corev1.Secret,
 	gvk *schema.GroupVersionKind,
-	testCluster *testTarget,
+	target *testTarget,
 ) {
 	salt := crypto.HashSalt("Projects-123/Environments-45/Tenants-6")
 
@@ -109,7 +109,7 @@ func setupApplicationInstance(
 			},
 		}).Build()
 
-	if err := testCluster.ReplaceDesiredResources(
+	if err := target.ReplaceDesiredResources(
 		ctx, testApplicationInstanceId, desiredResourceMap(&desiredResource), salt,
 	); err != nil {
 		t.Fatal(err)
@@ -117,8 +117,8 @@ func setupApplicationInstance(
 }
 
 func getPresentMonitoredResource(ctx context.Context, t *testing.T) *cluster.PresentMonitoredResource {
-	testCluster := ctx.Value(testContextKey("testCluster")).(*testTarget)
-	applicationInstanceUpdates := testCluster.sweep(ctx)
+	target := ctx.Value(testContextKey("target")).(*testTarget)
+	applicationInstanceUpdates := target.sweep(ctx)
 
 	if len(applicationInstanceUpdates) != 1 {
 		t.Fatalf("Expected 1 ApplicationInstanceUpdate, found %d", len(applicationInstanceUpdates))

@@ -13,7 +13,7 @@ func SortDesiredResources(a, b *DesiredResource) bool {
 }
 
 func TestUpdateApplicationInstance_SavesNewDesiredResources(t *testing.T) {
-	applicationInstances := newClusterState(testClusterId, discardLogger(), nil)
+	applicationInstances := newTargetState(testClusterId, discardLogger(), nil)
 
 	expectedApplicationInstance := NewApplicationInstanceBuilder().Build()
 	expected := expectedApplicationInstance.GetDesiredResources()
@@ -31,7 +31,7 @@ func TestUpdateApplicationInstance_SavesNewDesiredResources(t *testing.T) {
 }
 
 func TestUpdateApplicationInstance_SavesDesiredResourcesForMultipleApplicationInstances(t *testing.T) {
-	applicationInstances := newClusterState(testClusterId, discardLogger(), nil)
+	applicationInstances := newTargetState(testClusterId, discardLogger(), nil)
 
 	existingResource := NewDesiredResourceBuilder().Build()
 	existingApplicationInstance := NewApplicationInstanceBuilder().Build()
@@ -63,7 +63,7 @@ func TestUpdateApplicationInstance_SavesDesiredResourcesForMultipleApplicationIn
 }
 
 func TestUpdateApplicationInstance_MergesWithExistingDesiredResources(t *testing.T) {
-	applicationInstances := newClusterState(testClusterId, discardLogger(), nil)
+	applicationInstances := newTargetState(testClusterId, discardLogger(), nil)
 
 	existingResource := NewDesiredResourceBuilder().Build()
 	existingApplicationInstance := NewApplicationInstanceBuilder().Build()
@@ -94,7 +94,7 @@ func TestUpdateApplicationInstance_MergesWithExistingDesiredResources(t *testing
 }
 
 func TestUpdateApplicationInstance_ReplacesMatchingResourcesInExistingDesiredResources(t *testing.T) {
-	applicationInstances := newClusterState(testClusterId, discardLogger(), nil)
+	applicationInstances := newTargetState(testClusterId, discardLogger(), nil)
 
 	existingResource := NewDesiredResourceBuilder().Build()
 
@@ -154,7 +154,7 @@ func TestResourceKeysOfInterest_CoversDesiredAndTrackedResourcesOfEveryApplicati
 		WithUnknownMonitoredResources([]*UnknownMonitoredResource{&secondUnknown}).
 		Build()
 
-	applicationInstances := newClusterState(testClusterId, discardLogger(), nil)
+	applicationInstances := newTargetState(testClusterId, discardLogger(), nil)
 	applicationInstances.upsertApplicationInstance(&first)
 	applicationInstances.upsertApplicationInstance(&second)
 

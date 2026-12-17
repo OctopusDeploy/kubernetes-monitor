@@ -25,15 +25,15 @@ func TestOrphanStatus(t *testing.T) {
 			orphanedAt := time.Now()
 			desiredResource.OrphanedAt = &orphanedAt
 
-			testCluster := createTestCluster(t, cfg)
-			if err := testCluster.ReplaceDesiredResources(
+			target := createTestTarget(t, cfg)
+			if err := target.ReplaceDesiredResources(
 				ctx, testApplicationInstanceId, desiredResourceMap(&desiredResource), testHashSalt,
 			); err != nil {
 				t.Fatal(err)
 			}
 
 			waitForDeployment(ctx, t, cfg, resourceName)
-			return context.WithValue(ctx, testContextKey("testCluster"), testCluster)
+			return context.WithValue(ctx, testContextKey("target"), target)
 		}).
 		Assess("Orphaned resource: Orphaned", func(ctx context.Context, t *testing.T, cfg *envconf.Config) context.Context {
 			liveDeployment := GetMonitoredDeployment(ctx, t, cfg, resourceName)

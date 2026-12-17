@@ -286,7 +286,7 @@ func desiredResourceIds(t *testing.T, commandHandler *CommandHandler) []cluster.
 	t.Helper()
 	var ids []cluster.DesiredResourceId
 	found := false
-	for update := range commandHandler.Clusters.ApplicationInstanceUpdates(t.Context()) {
+	for update := range commandHandler.Targets.ApplicationInstanceUpdates(t.Context()) {
 		if update.ApplicationInstanceId != ApplicationInstanceId {
 			continue
 		}
@@ -334,17 +334,17 @@ func getCommandHandler(t *testing.T, updater cluster.MonitoredResourcesUpdater) 
 	mockCache.On("GetClusterInfo").Return(clusterInfo)
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	clusters := cluster.NewClusterListFromConnection(t.Context(), logger, updater, cluster.ClusterConnection{
+	targets := cluster.NewTargetListFromConnection(t.Context(), logger, updater, cluster.ClusterConnection{
 		Cache:         &mockCache,
 		Discovery:     &MockCachedDiscoveryClient{},
 		ClientSet:     fake.NewClientset(),
 		DynamicClient: dynamicfake.NewSimpleDynamicClient(runtime.NewScheme()),
 	})
-	if _, err := clusters.EnsureCluster(t.Context(), ClusterId); err != nil {
-		t.Fatalf("EnsureCluster: %v", err)
+	if _, err := targets.EnsureTarget(t.Context(), ClusterId); err != nil {
+		t.Fatalf("EnsureTarget: %v", err)
 	}
 
-	return NewCommandHandler(clusters, nil, t.Context(), logger)
+	return NewCommandHandler(targets, nil, t.Context(), logger)
 }
 
 func toPbDesiredResource(resource cluster.DesiredResource) *pb.DesiredResource {

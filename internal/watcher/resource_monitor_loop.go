@@ -74,7 +74,7 @@ func (w *Watcher) UpdateMonitoredResources(_ context.Context, logger *slog.Logge
 	slots := make(chan struct{}, max(w.SnapshotSendConcurrency, 1))
 	var sends sync.WaitGroup
 	applicationInstanceCount := 0
-	for applicationInstanceUpdate := range w.Clusters.ApplicationInstanceUpdates(localContext) {
+	for applicationInstanceUpdate := range w.Targets.ApplicationInstanceUpdates(localContext) {
 		applicationInstanceCount++
 		slots <- struct{}{}
 		sends.Go(func() {

@@ -191,7 +191,7 @@ func profileCluster(
 		writeHeapDump(t, "baseline")
 	}
 
-	clusters := cluster.NewClusterList(
+	targetList := cluster.NewTargetList(
 		t.Context(),
 		withQPS(cfg.Client().RESTConfig(), opts),
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -199,11 +199,11 @@ func profileCluster(
 		nil,
 		false,
 	)
-	seedTargets(ctx, t, clusters, desired, targets)
+	seedTargets(ctx, t, targetList, desired, targets)
 
 	sweepStart := time.Now()
 	swept := 0
-	for range clusters.ApplicationInstanceUpdates(ctx) {
+	for range targetList.ApplicationInstanceUpdates(ctx) {
 		swept++
 	}
 	t.Logf("swept %d application instances across %d targets in %s", swept, targets, time.Since(sweepStart))
@@ -214,7 +214,7 @@ func profileCluster(
 	forceGC()
 	reportRuntimeMemStats(t)
 	// Without KeepAlive the cache is eligible for GC before we sample it.
-	runtime.KeepAlive(clusters)
+	runtime.KeepAlive(targetList)
 
 	if !pyroUp {
 		writeHeapDump(t, "populated")
@@ -224,7 +224,7 @@ func profileCluster(
 		holdWithPeriodicGC(time.Duration(opts.holdSeconds) * time.Second)
 	}
 
-	runtime.KeepAlive(clusters)
+	runtime.KeepAlive(targetList)
 }
 
 // desiredDeployments returns the first desiredPct of the deployments as desired resources.
@@ -255,14 +255,14 @@ func desiredDeployments(
 // seedTargets sends each target its share of the desired deployments, the way Octopus would after a
 // deployment. The first target's replacement does the cluster cache's initial sync.
 func seedTargets(
-	ctx context.Context, t *testing.T, clusters *cluster.ClusterList, desired []*cluster.DesiredResource, targets int,
+	ctx context.Context, t *testing.T, targetList *cluster.TargetList, desired []*cluster.DesiredResource, targets int,
 ) {
 	t.Helper()
 	start := time.Now()
 	for i := range targets {
-		target, err := clusters.EnsureCluster(ctx, cluster.ClusterId(fmt.Sprintf("machine-%d", i)))
+		target, err := targetList.EnsureTarget(ctx, cluster.ClusterId(fmt.Sprintf("machine-%d", i)))
 		if err != nil {
-			t.Fatalf("EnsureCluster: %v", err)
+			t.Fatalf("EnsureTarget: %v", err)
 		}
 
 		share := map[kube.ResourceKey]*cluster.DesiredResource{}

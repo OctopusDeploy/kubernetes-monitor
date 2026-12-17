@@ -21,34 +21,34 @@ const (
 
 // testTarget pairs a target with the list that owns it, because sweeps run across the whole list.
 type testTarget struct {
-	*cluster.Cluster
-	clusters *cluster.ClusterList
+	*cluster.Target
+	targets *cluster.TargetList
 }
 
-func createTestCluster(t *testing.T, cfg *envconf.Config) *testTarget {
-	return createTestClusterWithTargetNamespaces(t, cfg, nil)
+func createTestTarget(t *testing.T, cfg *envconf.Config) *testTarget {
+	return createTestTargetWithTargetNamespaces(t, cfg, nil)
 }
 
 // Passing nil targetNamespaces monitors everything.
-func createTestClusterWithTargetNamespaces(
+func createTestTargetWithTargetNamespaces(
 	t *testing.T, cfg *envconf.Config, targetNamespaces []string,
 ) *testTarget {
-	clusters := createTestClusterList(t, cfg, cluster.NoOpUpdater{}, targetNamespaces)
-	return ensureTestTarget(t, clusters, "cluster-id")
+	targets := createTestTargetList(t, cfg, cluster.NoOpUpdater{}, targetNamespaces)
+	return ensureTestTarget(t, targets, "cluster-id")
 }
 
-// createTestClusterList shares one cluster cache between every target ensured on it, for the lifetime of t.
-func createTestClusterList(
+// createTestTargetList shares one cluster cache between every target ensured on it, for the lifetime of t.
+func createTestTargetList(
 	t *testing.T, cfg *envconf.Config, updater cluster.MonitoredResourcesUpdater, targetNamespaces []string,
-) *cluster.ClusterList {
-	return createTestClusterListWithConfig(t, cfg.Client().RESTConfig(), updater, targetNamespaces)
+) *cluster.TargetList {
+	return createTestTargetListWithConfig(t, cfg.Client().RESTConfig(), updater, targetNamespaces)
 }
 
-// createTestClusterListWithConfig lets a test change how the monitor connects, such as to observe its requests.
-func createTestClusterListWithConfig(
+// createTestTargetListWithConfig lets a test change how the monitor connects, such as to observe its requests.
+func createTestTargetListWithConfig(
 	t *testing.T, restConfig *rest.Config, updater cluster.MonitoredResourcesUpdater, targetNamespaces []string,
-) *cluster.ClusterList {
-	return cluster.NewClusterList(
+) *cluster.TargetList {
+	return cluster.NewTargetList(
 		t.Context(),
 		restConfig,
 		slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -58,17 +58,17 @@ func createTestClusterListWithConfig(
 	)
 }
 
-func ensureTestTarget(t *testing.T, clusters *cluster.ClusterList, id cluster.ClusterId) *testTarget {
-	target, err := clusters.EnsureCluster(t.Context(), id)
+func ensureTestTarget(t *testing.T, targets *cluster.TargetList, id cluster.ClusterId) *testTarget {
+	target, err := targets.EnsureTarget(t.Context(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &testTarget{Cluster: target, clusters: clusters}
+	return &testTarget{Target: target, targets: targets}
 }
 
 func (target *testTarget) sweep(ctx context.Context) []*cluster.ApplicationInstanceChanges {
 	var changes []*cluster.ApplicationInstanceChanges
-	for change := range target.clusters.ApplicationInstanceUpdates(ctx) {
+	for change := range target.targets.ApplicationInstanceUpdates(ctx) {
 		if change.ClusterId == target.ClusterId {
 			changes = append(changes, change)
 		}

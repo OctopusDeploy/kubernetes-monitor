@@ -15,7 +15,7 @@ import (
 
 type CommandHandler struct {
 	Logger     *slog.Logger
-	Clusters   *cluster.ClusterList
+	Targets    *cluster.TargetList
 	client     pb.CommandsServiceClient
 	stream     pb.CommandsService_SubscribeToCommandsClient
 	conn       *grpc.ClientConn
@@ -25,18 +25,18 @@ type CommandHandler struct {
 }
 
 func NewCommandHandler(
-	clusters *cluster.ClusterList,
+	targets *cluster.TargetList,
 	grpcConn *grpc.ClientConn,
 	ctx context.Context,
 	log *slog.Logger,
 ) *CommandHandler {
 	localContext, correlationId := octopusdeploy.AppendCorrelationId(ctx)
 	return &CommandHandler{
-		Logger:   logger.AddCorrelationId(log, correlationId),
-		Clusters: clusters,
-		ErrCh:    make(chan error),
-		conn:     grpcConn,
-		context:  localContext,
+		Logger:  logger.AddCorrelationId(log, correlationId),
+		Targets: targets,
+		ErrCh:   make(chan error),
+		conn:    grpcConn,
+		context: localContext,
 	}
 }
 

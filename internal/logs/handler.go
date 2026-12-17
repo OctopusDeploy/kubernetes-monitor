@@ -20,7 +20,7 @@ type (
 	handlerContextKey   struct{}
 	Handler             struct {
 		Logger     *slog.Logger
-		Clusters   *cluster.ClusterList
+		Targets    *cluster.TargetList
 		client     pb.FetchContainerLogsServiceClient
 		stream     pb.FetchContainerLogsService_FetchContainerLogsClient
 		conn       *grpc.ClientConn
@@ -35,15 +35,15 @@ const name = "github.com/octopusdeploy/kubernetes-monitor/internal/logs"
 var tracer = otel.Tracer(name)
 
 func NewHandler(
-	clusters *cluster.ClusterList, logger *slog.Logger, parentContext context.Context, grpcConn *grpc.ClientConn,
+	targets *cluster.TargetList, logger *slog.Logger, parentContext context.Context, grpcConn *grpc.ClientConn,
 ) *Handler {
 	ctx := context.WithValue(parentContext, handlerContextKey{}, "LogsHandler")
 	return &Handler{
-		Logger:   logger,
-		Clusters: clusters,
-		conn:     grpcConn,
-		context:  ctx,
-		ErrCh:    make(chan error),
+		Logger:  logger,
+		Targets: targets,
+		conn:    grpcConn,
+		context: ctx,
+		ErrCh:   make(chan error),
 	}
 }
 
@@ -127,14 +127,14 @@ func (h *Handler) processRequest(logRequest *pb.FetchContainerLogsRequest) bool 
 	requestLogger.InfoContext(ctx, "Received log request")
 
 	clusterId := logRequest.ClusterId.FromProto()
-	reqCluster, err := h.Clusters.GetCluster(ctx, clusterId)
+	target, err := h.Targets.GetTarget(ctx, clusterId)
 	if err != nil {
-		requestLogger.ErrorContext(ctx, "Error getting cluster", slog.Any("error", err))
+		requestLogger.ErrorContext(ctx, "Error getting target", slog.Any("error", err))
 		return true
 	}
 
 	span.AddEvent("clusterId")
-	logLines, err := reqCluster.GetContainerLogs(
+	logLines, err := target.GetContainerLogs(
 		logRequest.Namespace,
 		logRequest.PodName,
 		logRequest.ContainerName,
