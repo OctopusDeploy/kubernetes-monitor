@@ -9,7 +9,6 @@ import (
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -30,22 +29,6 @@ func TestGetMonitoredResources_SkipsClusterScopedInNamespaceScopedMode(t *testin
 		},
 	})
 	mockCache.On("IsNamespaced", schema.GroupKind{Group: "apps", Kind: "Deployment"}).Return(true, nil)
-	mockCache.On(
-		"GetManagedLiveObjs",
-		mock.MatchedBy(func(targetObjs []*unstructured.Unstructured) bool {
-			// Only the namespaced in-scope resource should be passed — not the cluster-scoped one
-			return len(targetObjs) == 1 &&
-				targetObjs[0].GetName() == "in-scope-deploy" &&
-				targetObjs[0].GetNamespace() == "watched"
-		}),
-		mock.AnythingOfType("func(*cache.Resource) bool"),
-	).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil).Once()
-	mockCache.On(
-		"IterateHierarchyV2",
-		mock.AnythingOfType("[]kube.ResourceKey"),
-		mock.AnythingOfType("func(*cache.Resource, map[kube.ResourceKey]*cache.Resource) bool"),
-	).Return()
-
 	mockCache.On("GetClusterInfo").Return(cache.ClusterInfo{})
 	shared := newTestSharedCluster(t, ClusterConnection{
 		Cache:            &mockCache,
@@ -85,8 +68,10 @@ func TestGetMonitoredResources_SkipsClusterScopedInNamespaceScopedMode(t *testin
 		namespacedDesired.ResourceKey():    &namespacedDesired,
 		clusterScopedDesired.ResourceKey(): &clusterScopedDesired,
 	}
+	// Only the namespaced in-scope resource should be looked up live — not the cluster-scoped one
+	holdResources(&mockCache, ownedLiveResource(clusterScopedDesired))
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(
+	present, _, missing, unknown, err := shared.getMonitoredResources(t.Context(),
 		testClusterId,
 		desiredResources,
 		crypto.HashSalt("salt"),
@@ -96,10 +81,10 @@ func TestGetMonitoredResources_SkipsClusterScopedInNamespaceScopedMode(t *testin
 		return
 	}
 
+	assert.NotContains(t, present, clusterScopedDesired.Id, "cluster-scoped resource should not be looked up live")
 	assert.Contains(t, unknown, clusterScopedDesired.Id, "cluster-scoped resource should be marked unknown")
 	assert.NotContains(t, unknown, namespacedDesired.Id, "namespaced resource should not be unknown")
 	assert.Contains(t, missing, namespacedDesired.Id, "namespaced resource should be in missing")
-	mockCache.AssertExpectations(t)
 }
 
 func TestGetMonitoredResources_MarksForbiddenResourcesAsUnknown(t *testing.T) {
@@ -126,11 +111,6 @@ func TestGetMonitoredResources_MarksForbiddenResourcesAsUnknown(t *testing.T) {
 	// IsNamespaced succeeds for Deployment (tracked by cache) but fails for the forbidden GK
 	mockCache.On("IsNamespaced", schema.GroupKind{Group: "apps", Kind: "Deployment"}).Return(true, nil)
 	mockCache.On("IsNamespaced", forbiddenGK).Return(false, fmt.Errorf("not found"))
-	mockCache.On(
-		"GetManagedLiveObjs",
-		mock.AnythingOfType("[]*unstructured.Unstructured"),
-		mock.AnythingOfType("func(*cache.Resource) bool"),
-	).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil).Once()
 	mockCache.On(
 		"IterateHierarchyV2",
 		mock.AnythingOfType("[]kube.ResourceKey"),
@@ -178,7 +158,7 @@ func TestGetMonitoredResources_MarksForbiddenResourcesAsUnknown(t *testing.T) {
 		forbiddenDesired.ResourceKey(): &forbiddenDesired,
 	}
 
-	_, _, missing, unknown, err := shared.getMonitoredResources(
+	_, _, missing, unknown, err := shared.getMonitoredResources(t.Context(),
 		testClusterId,
 		desiredResources,
 		crypto.HashSalt("salt"),
@@ -228,21 +208,6 @@ func TestGetMonitoredResources_SkipsOutOfScopeNamespacesBeforeGetManagedLiveObjs
 				},
 			})
 			mockCache.On("IsNamespaced", schema.GroupKind{Group: "apps", Kind: "Deployment"}).Return(true, nil)
-			mockCache.On(
-				"GetManagedLiveObjs",
-				mock.MatchedBy(func(targetObjs []*unstructured.Unstructured) bool {
-					return len(targetObjs) == 1 &&
-						targetObjs[0].GetName() == "in-scope" &&
-						targetObjs[0].GetNamespace() == "watched"
-				}),
-				mock.AnythingOfType("func(*cache.Resource) bool"),
-			).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil).Once()
-			mockCache.On(
-				"IterateHierarchyV2",
-				mock.AnythingOfType("[]kube.ResourceKey"),
-				mock.AnythingOfType("func(*cache.Resource, map[kube.ResourceKey]*cache.Resource) bool"),
-			).Return()
-
 			mockCache.On("GetClusterInfo").Return(cache.ClusterInfo{})
 			shared := newTestSharedCluster(t, ClusterConnection{
 				Cache:                  &mockCache,
@@ -282,8 +247,9 @@ func TestGetMonitoredResources_SkipsOutOfScopeNamespacesBeforeGetManagedLiveObjs
 				inScopeDesired.ResourceKey():    &inScopeDesired,
 				outOfScopeDesired.ResourceKey(): &outOfScopeDesired,
 			}
+			holdResources(&mockCache, ownedLiveResource(outOfScopeDesired))
 
-			_, _, missing, unknown, err := shared.getMonitoredResources(
+			present, _, missing, unknown, err := shared.getMonitoredResources(t.Context(),
 				testClusterId,
 				desiredResources,
 				crypto.HashSalt("salt"),
@@ -293,6 +259,7 @@ func TestGetMonitoredResources_SkipsOutOfScopeNamespacesBeforeGetManagedLiveObjs
 				return
 			}
 
+			assert.NotContains(t, present, outOfScopeDesired.Id, "out-of-scope resource should not be looked up live")
 			assert.Contains(t, unknown, outOfScopeDesired.Id, "out-of-scope resource should be marked unknown")
 			assert.NotContains(t, unknown, inScopeDesired.Id, "in-scope resource should not be unknown")
 			assert.Contains(
@@ -301,7 +268,6 @@ func TestGetMonitoredResources_SkipsOutOfScopeNamespacesBeforeGetManagedLiveObjs
 				inScopeDesired.Id,
 				"in-scope resource should be in missing (not found in live cluster)",
 			)
-			mockCache.AssertExpectations(t)
 		})
 	}
 }

@@ -8,8 +8,6 @@ import (
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache/mocks"
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/mock"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/octopusdeploy/kubernetes-monitor/internal/crypto"
@@ -51,25 +49,6 @@ func TestGetMonitoredResources_FiltersTargetObjectsViaResourceFilter(t *testing.
 		{GroupKind: schema.GroupKind{Group: "apps", Kind: "Deployment"}},
 	})
 	mockCache.On("IsNamespaced", schema.GroupKind{Group: "", Kind: "Pod"}).Return(true, nil)
-	mockCache.On(
-		"GetManagedLiveObjs",
-		mock.MatchedBy(func(targetObjs []*unstructured.Unstructured) bool {
-			// Only the non-excluded Pod manifest should reach GetManagedLiveObjs;
-			// the excluded apps/Deployment must be filtered out beforehand.
-			if len(targetObjs) != 1 {
-				return false
-			}
-			gvk := targetObjs[0].GroupVersionKind()
-			return gvk.Group == "" && gvk.Kind == "Pod" && targetObjs[0].GetName() == "kept-pod"
-		}),
-		mock.AnythingOfType("func(*cache.Resource) bool"),
-	).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil).Once()
-	mockCache.On(
-		"IterateHierarchyV2",
-		mock.AnythingOfType("[]kube.ResourceKey"),
-		mock.AnythingOfType("func(*cache.Resource, map[kube.ResourceKey]*cache.Resource) bool"),
-	).Return()
-
 	mockCache.On("GetClusterInfo").Return(cache.ClusterInfo{Server: "test-server"})
 	shared := newTestSharedCluster(t, ClusterConnection{
 		Cache:          &mockCache,
@@ -112,13 +91,19 @@ func TestGetMonitoredResources_FiltersTargetObjectsViaResourceFilter(t *testing.
 		keptPod.ResourceKey():           &keptPod,
 		droppedDeployment.ResourceKey(): &droppedDeployment,
 	}
+	// Only the non-excluded Pod should be looked up live; the excluded apps/Deployment must be filtered out
+	// beforehand.
+	holdResources(&mockCache, ownedLiveResource(keptPod), ownedLiveResource(droppedDeployment))
 
-	_, _, _, _, err := shared.getMonitoredResources(testClusterId, desiredResources, crypto.HashSalt("salt"), true)
+	present, _, _, _, err := shared.getMonitoredResources(t.Context(),
+		testClusterId, desiredResources, crypto.HashSalt("salt"), true,
+	)
 	if !assert.NoError(t, err) {
 		return
 	}
 
-	mockCache.AssertExpectations(t)
+	assert.Contains(t, present, keptPod.Id, "the kept Pod should be looked up live")
+	assert.NotContains(t, present, droppedDeployment.Id, "the excluded Deployment should not be looked up live")
 
 	assert.Contains(t, spy.calls, schema.GroupKind{Group: "apps", Kind: "Deployment"},
 		"IsExcludedResource should have been invoked for the Deployment manifest")

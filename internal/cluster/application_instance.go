@@ -223,8 +223,41 @@ func (a *ApplicationInstance) GetChangesForUpdatedResource(
 			a.hashSalt,
 		)
 		updatedChildMonitoredResources[newRes.Info.(ResourceInfo).ResourceKey], err = childResource, childErr
+		if err != nil {
+			return nil, err
+		}
+		a.upsertChildMonitoredResource(childResource)
 
-		a.upsertChildMonitoredResource(updatedChildMonitoredResources[newRes.Info.(ResourceInfo).ResourceKey])
+		// Changes arrive in no particular order, so the cache can already hold what this resource owns: a pod
+		// seen before its StatefulSet matched nothing then, and nothing says it will change again.
+		if change == OnResourceUpdatedChildResourceFound && resolver != nil {
+			for _, descendant := range resolver.Descendants(newRes.ResourceKey()) {
+				key := descendant.ResourceKey()
+				_, tracked := a.trackedResourceKeys[key]
+				_, desired := a.desiredResources[key]
+				info, ok := descendant.Info.(ResourceInfo)
+				if tracked || desired || !ok {
+					continue
+				}
+
+				manifest, _ := resolver.ResolveManifest(ctx, descendant)
+				descendantOwnerId := a.GetParentResourceId(info)
+				descendantResource, descendantErr := NewChildMonitoredResource(
+					clusterId,
+					descendant,
+					manifest,
+					descendantOwnerId,
+					a.GetRootParentResource(descendantOwnerId),
+					checks,
+					a.hashSalt,
+				)
+				if descendantErr != nil {
+					continue
+				}
+				updatedChildMonitoredResources[key] = descendantResource
+				a.upsertChildMonitoredResource(descendantResource)
+			}
+		}
 
 		// Remove child resource
 	case OnResourceUpdatedChildResourceRemoved:
@@ -264,6 +297,7 @@ func (a *ApplicationInstance) ReplaceMonitoredResourcesFromCluster(
 	a.resolveNamespaces(namespacedMap)
 
 	present, child, missing, unknown, err := cluster.getMonitoredResources(
+		ctx,
 		clusterId,
 		a.desiredResources,
 		a.hashSalt,

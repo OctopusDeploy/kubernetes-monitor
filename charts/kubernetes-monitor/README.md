@@ -51,7 +51,9 @@ The `main` branch will reflect the current development version of the chart. Thi
 | monitor.rules | list | `[{"apiGroups":["*"],"resources":["*"]}]` | RBAC rules granted to the monitor's Role/ClusterRole. Verbs are always get/watch/list and cannot be overridden; only apiGroups and resources are configurable. |
 | monitor.serverGrpcUrl | string | `""` | The gRPC url (including the port) of the Octopus Deploy server to communicate with |
 | monitor.serverThumbprint | string | `""` | The thumbprint of the Octopus Deploy server the monitor is communicating with. This should only be used if you wish to pin the certificate. |
+| monitor.snapshotSendConcurrency | string | `""` | How many application instances' snapshots the monitor sends to Octopus Server at once, each monitor period. Raise it if the monitor logs that "Resource monitor loop completed" took longer than the period. Sets the SNAPSHOT_SEND_CONCURRENCY environment variable on the monitor pod. Leave empty to use the monitor's default of 8. |
 | monitor.spec | object | `{}` | Additional pod spec to apply to the monitor pod - does not override any other configuration |
+| monitor.updateSendConcurrency | string | `""` | How many application instances' resource changes the monitor sends to Octopus Server at once. Raise it if the monitor's "Monitored resource send queue" log line keeps reporting a long longestWait. Sets the UPDATE_SEND_CONCURRENCY environment variable on the monitor pod. Leave empty to use the monitor's default of 10. |
 
 ### Registration
 

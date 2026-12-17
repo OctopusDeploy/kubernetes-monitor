@@ -125,7 +125,13 @@ func TestGetMonitoredResources_AfterOutOfOrderPopulate_DoesNotCrash(t *testing.T
 	// getMonitoredResources doesn't sync — callers do — so the watch-driven state survives into the assertion
 
 	desiredMap := map[kube.ResourceKey]*DesiredResource{desired.ResourceKey(): &desired}
-	if _, _, _, _, err := shared.getMonitoredResources(testClusterId, desiredMap, "salt", true); err != nil {
+	if _, _, _, _, err := shared.getMonitoredResources(
+		t.Context(),
+		testClusterId,
+		desiredMap,
+		"salt",
+		true,
+	); err != nil {
 		t.Fatalf("getMonitoredResources: %v", err)
 	}
 }

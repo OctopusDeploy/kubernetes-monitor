@@ -133,6 +133,30 @@ tests:
             name: "MAX_GRPC_RECEIVE_MESSAGE_SIZE_BYTES"
             value: "987654321"
 
+  - it: "does not set the send concurrency env vars by default, so the monitor uses its own defaults"
+    asserts:
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=='SNAPSHOT_SEND_CONCURRENCY')]
+      - notExists:
+          path: spec.template.spec.containers[0].env[?(@.name=='UPDATE_SEND_CONCURRENCY')]
+
+  - it: "sets both send concurrency env vars"
+    set:
+      monitor:
+        snapshotSendConcurrency: 16
+        updateSendConcurrency: 20
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: "SNAPSHOT_SEND_CONCURRENCY"
+            value: "16"
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: "UPDATE_SEND_CONCURRENCY"
+            value: "20"
+
   - it: "does not set the gRPC compression env var by default, so compression stays on"
     asserts:
       - notExists:

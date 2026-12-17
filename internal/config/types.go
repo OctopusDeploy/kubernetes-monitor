@@ -26,6 +26,11 @@ const (
 	// The list of desired resources is typically a lot smaller than all resources (Pods etc.), so 20MB is plenty.
 	DefaultMaxGrpcReceiveMessageSizeBytes = 20 * 1024 * 1024 // 20971520
 
+	// DefaultSnapshotSendConcurrency and DefaultUpdateSendConcurrency bound how many requests the monitor has
+	// in flight to Octopus Server at once, for the periodic snapshot and for resource changes respectively.
+	DefaultSnapshotSendConcurrency = 8
+	DefaultUpdateSendConcurrency   = 10
+
 	// DefaultHealthCheckInterval and DefaultHealthCheckGiveUpAfter mirror
 	// connection.DefaultHealthCheckInterval and DefaultHealthCheckGiveUpAfter. They
 	// are declared here so the flag defaults and the tests asserting them read from
@@ -47,6 +52,9 @@ type PersistentConfig struct {
 	MaxGrpcReceiveMessageSizeBytes int `mapstructure:"max-grpc-receive-message-size-bytes" section:"run" usage:"Largest gRPC message the monitor will accept, in bytes. This limit applies to the decompressed size. Default: 20MiB" default:"20971520"`
 
 	DisableGrpcCompression bool `mapstructure:"disable-grpc-compression" section:"run" usage:"Send gRPC messages uncompressed. Only use for troubleshooting." default:"false"`
+
+	SnapshotSendConcurrency int `mapstructure:"snapshot-send-concurrency" section:"run" usage:"How many application instances' snapshots the monitor sends to Octopus Server at once, each monitor period. Raise it if a snapshot of every application instance takes longer than the monitor period. Default: 8" default:"8"`
+	UpdateSendConcurrency   int `mapstructure:"update-send-concurrency"   section:"run" usage:"How many application instances' resource changes the monitor sends to Octopus Server at once. Raise it if the monitor logs that changes wait a long time in its send queue. Default: 10"                           default:"10"`
 
 	HealthCheckInterval    time.Duration `mapstructure:"health-check-interval"      section:"run" usage:"Send a gRPC health check to Octopus Server at this interval. Set to 0 to disable, which should only be for troubleshooting (error-recovery is limited when health checks are disabled). Default: 30 seconds" default:"30s"`
 	HealthCheckGiveUpAfter time.Duration `mapstructure:"health-check-give-up-after" section:"run" usage:"Exit once Octopus Server has gone unanswered for this long, so the pod is restarted. Default: 5 minutes"                                                                                                     default:"5m"`

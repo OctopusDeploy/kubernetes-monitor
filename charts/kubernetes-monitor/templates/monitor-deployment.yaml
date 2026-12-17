@@ -122,6 +122,14 @@ spec:
             - name: "MAX_GRPC_RECEIVE_MESSAGE_SIZE_BYTES"
               value: "{{ int64 .Values.monitor.maxGrpcReceiveMessageSizeBytes }}"
             {{- end}}
+            {{- if .Values.monitor.snapshotSendConcurrency }}
+            - name: "SNAPSHOT_SEND_CONCURRENCY"
+              value: "{{ int64 .Values.monitor.snapshotSendConcurrency }}"
+            {{- end}}
+            {{- if .Values.monitor.updateSendConcurrency }}
+            - name: "UPDATE_SEND_CONCURRENCY"
+              value: "{{ int64 .Values.monitor.updateSendConcurrency }}"
+            {{- end}}
             {{- if ne (toString .Values.monitor.healthCheck.interval) "" }}
             - name: "HEALTH_CHECK_INTERVAL"
               value: "{{ .Values.monitor.healthCheck.interval }}"

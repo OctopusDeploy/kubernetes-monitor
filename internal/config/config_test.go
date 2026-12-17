@@ -64,6 +64,8 @@ var ExpectedDefaultRunConfig = Config{
 		ResourceMonitorPeriod:          5 * time.Minute,
 		MaxGrpcSendMessageSizeBytes:    DefaultMaxGrpcSendMessageSizeBytes,
 		MaxGrpcReceiveMessageSizeBytes: DefaultMaxGrpcReceiveMessageSizeBytes,
+		SnapshotSendConcurrency:        DefaultSnapshotSendConcurrency,
+		UpdateSendConcurrency:          DefaultUpdateSendConcurrency,
 		HealthCheckInterval:            DefaultHealthCheckInterval,
 		HealthCheckGiveUpAfter:         DefaultHealthCheckGiveUpAfter,
 	},
@@ -327,6 +329,38 @@ func TestGetConfig_Returns_GrpcMessageSizes_WhenEnvironmentVariablesAreSet(t *te
 	}
 }
 
+// TestGetConfig_SendConcurrency covers the flag defaults, which are string literals that cannot reference the
+// constants, and the environment variables the Helm chart renders.
+func TestGetConfig_SendConcurrency(t *testing.T) {
+	assertConcurrency := func(t *testing.T, config *Config, snapshot, update int) {
+		t.Helper()
+		if config.SnapshotSendConcurrency != snapshot {
+			t.Errorf("SnapshotSendConcurrency = %d, want %d", config.SnapshotSendConcurrency, snapshot)
+		}
+		if config.UpdateSendConcurrency != update {
+			t.Errorf("UpdateSendConcurrency = %d, want %d", config.UpdateSendConcurrency, update)
+		}
+	}
+
+	t.Run("Flag defaults match the constants", func(t *testing.T) {
+		flagSet := setupFlags()
+		RunFlagSetter{flagSet}.InitFlags()
+		config, _ := GetConfig(flagSet, "")
+		assertConcurrency(t, config, DefaultSnapshotSendConcurrency, DefaultUpdateSendConcurrency)
+	})
+
+	t.Run("Environment variables override the defaults", func(t *testing.T) {
+		t.Cleanup(envSetter(map[string]string{
+			"SNAPSHOT_SEND_CONCURRENCY": "3",
+			"UPDATE_SEND_CONCURRENCY":   "25",
+		}))
+		flagSet := setupFlags()
+		RunFlagSetter{flagSet}.InitFlags()
+		config, _ := GetConfig(flagSet, "")
+		assertConcurrency(t, config, 3, 25)
+	})
+}
+
 // TestGetConfig_LeavesGrpcCompressionEnabled_ByDefault pins the direction of the compression
 // setting. It is expressed as an opt-out so that "unset" can only ever mean compression is on:
 // the zero value of the field is the safe one, whether the configuration came from the flag
@@ -525,6 +559,8 @@ func TestGetConfig_FollowsPrecedence_ForRun_WhenUsingMultipleSources(t *testing.
 		ResourceMonitorPeriod:          5 * time.Minute,        // Default value
 		MaxGrpcSendMessageSizeBytes:    DefaultMaxGrpcSendMessageSizeBytes,
 		MaxGrpcReceiveMessageSizeBytes: DefaultMaxGrpcReceiveMessageSizeBytes,
+		SnapshotSendConcurrency:        DefaultSnapshotSendConcurrency,
+		UpdateSendConcurrency:          DefaultUpdateSendConcurrency,
 		HealthCheckInterval:            DefaultHealthCheckInterval,
 		HealthCheckGiveUpAfter:         DefaultHealthCheckGiveUpAfter,
 	}

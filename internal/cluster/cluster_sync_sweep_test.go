@@ -9,7 +9,6 @@ import (
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/cache/mocks"
 	"github.com/argoproj/argo-cd/gitops-engine/v3/pkg/utils/kube"
 	"github.com/stretchr/testify/mock"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/discovery/fake"
 
 	k8sfake "k8s.io/client-go/kubernetes/fake"
@@ -51,11 +50,6 @@ func TestApplicationInstanceUpdates_SyncsOncePerSweepAcrossTargets(t *testing.T)
 	mockCache.On("GetClusterInfo").Return(cache.ClusterInfo{Server: "test-server"})
 	mockCache.On("GetAPIResources").Return([]kube.APIResourceInfo{})
 	mockCache.On(
-		"GetManagedLiveObjs",
-		mock.AnythingOfType("[]*unstructured.Unstructured"),
-		mock.AnythingOfType("func(*cache.Resource) bool"),
-	).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil)
-	mockCache.On(
 		"IterateHierarchyV2",
 		mock.AnythingOfType("[]kube.ResourceKey"),
 		mock.AnythingOfType("func(*cache.Resource, map[kube.ResourceKey]*cache.Resource) bool"),
@@ -95,6 +89,5 @@ func TestApplicationInstanceUpdates_SkipsSweepWhenSyncFails(t *testing.T) {
 
 	mockCache.AssertNumberOfCalls(t, "EnsureSynced", 1)
 	mockCache.AssertNotCalled(t, "GetAPIResources")
-	mockCache.AssertNotCalled(t, "GetManagedLiveObjs", mock.Anything, mock.Anything)
 	mockCache.AssertNotCalled(t, "IterateHierarchyV2", mock.Anything, mock.Anything)
 }

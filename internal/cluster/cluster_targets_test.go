@@ -11,7 +11,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	fakediscovery "k8s.io/client-go/discovery/fake"
@@ -73,10 +72,6 @@ func newTargetsTestConnection() ClusterConnection {
 	mockCache.On("EnsureSynced").Return(nil)
 	mockCache.On("GetAPIResources").Return([]kube.APIResourceInfo{{GroupKind: deployments}})
 	mockCache.On("IsNamespaced", deployments).Return(true, nil)
-	mockCache.On("GetManagedLiveObjs",
-		mock.AnythingOfType("[]*unstructured.Unstructured"),
-		mock.AnythingOfType("func(*cache.Resource) bool"),
-	).Return(map[kube.ResourceKey]*unstructured.Unstructured{}, nil)
 	mockCache.On("IterateHierarchyV2",
 		mock.AnythingOfType("[]kube.ResourceKey"),
 		mock.AnythingOfType("func(*cache.Resource, map[kube.ResourceKey]*cache.Resource) bool"),

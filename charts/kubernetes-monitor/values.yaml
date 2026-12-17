@@ -115,6 +115,22 @@ monitor:
   # @section -- Monitor
   maxGrpcReceiveMessageSizeBytes: ""
 
+  # -- How many application instances' snapshots the monitor sends to Octopus Server at once,
+  # each monitor period. Raise it if the monitor logs that "Resource monitor loop completed"
+  # took longer than the period.
+  # Sets the SNAPSHOT_SEND_CONCURRENCY environment variable on the monitor pod.
+  # Leave empty to use the monitor's default of 8.
+  # @section -- Monitor
+  snapshotSendConcurrency: ""
+
+  # -- How many application instances' resource changes the monitor sends to Octopus Server
+  # at once. Raise it if the monitor's "Monitored resource send queue" log line keeps
+  # reporting a long longestWait.
+  # Sets the UPDATE_SEND_CONCURRENCY environment variable on the monitor pod.
+  # Leave empty to use the monitor's default of 10.
+  # @section -- Monitor
+  updateSendConcurrency: ""
+
   healthCheck:
     # -- How often the monitor sends a gRPC health check to Octopus Server, as a duration
     # such as "30s" or "1m". Sets the HEALTH_CHECK_INTERVAL environment variable on the
