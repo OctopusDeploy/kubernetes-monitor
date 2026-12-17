@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.35.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/v0.34.0...v0.35.0) (2026-12-17)
+
+
+### Features
+
+* send resource snapshots concurrently and collapse queued updates per application instance ([#56](https://github.com/OctopusDeploy/kubernetes-monitor/issues/56)) ([9570aec](https://github.com/OctopusDeploy/kubernetes-monitor/commit/9570aecd451cb7531a159e583adc9dae0cef1e9c))
+
 ## [0.34.0](https://github.com/OctopusDeploy/kubernetes-monitor/compare/v0.33.0...v0.34.0) (2026-12-15)
 
 
