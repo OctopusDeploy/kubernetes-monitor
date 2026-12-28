@@ -3,7 +3,7 @@ module github.com/octopusdeploy/kubernetes-monitor
 go 1.27.0
 
 require (
-	dario.cat/mergo v1.0.2
+	dario.cat/mergo v1.1.0
 	github.com/OctopusDeploy/go-octopusdeploy/v2 v2.124.2
 	github.com/OctopusDeploy/octopus-grpc/go v0.6.0
 	github.com/argoproj/argo-cd/gitops-engine/v3 v3.6.6
